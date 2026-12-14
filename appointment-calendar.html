@@ -155,6 +155,7 @@
       <button class="tab" data-view="year">Perpetual</button>
     </div>
     <span class="spacer"></span>
+    <button class="btn small hidden" id="gPill" title="Google Calendar"></button>
     <button class="btn small" id="todayBtn">Today</button>
     <button class="btn small" id="menuBtn">⚙ Settings</button>
   </div>
@@ -300,6 +301,14 @@
 <!-- Backup dialog -->
 <dialog id="bkDlg">
   <div class="dlg">
+    <h3>Google Calendar</h3>
+    <p class="muted" style="font-size:14px;margin:0 0 6px">Sends your appointments to a calendar called <b>My Calendar</b> in your Google account, with their alerts. Google then reminds you on your phone and PC even when this page is closed. Changes and deletes are sent too.</p>
+    <div class="acts" style="justify-content:flex-start;margin-top:0">
+      <button class="btn primary" id="gOn">Connect Google Calendar</button>
+      <button class="btn" id="gNow">Send now</button>
+      <button class="btn danger" id="gOff">Disconnect</button>
+    </div>
+    <p class="muted" id="gMsg" style="font-size:14px;margin:6px 0 14px"></p>
     <h3>Reminders</h3>
     <div class="row">
       <label>Usually remind me<select id="stLead">
@@ -344,7 +353,7 @@ function load(){
   try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d && d.appts && d.journal) return d; }catch(e){}
   return {appts:[], journal:{}, done:{}};
 }
-function save(){ db.saved = Date.now(); localStorage.setItem(KEY, JSON.stringify(db)); }
+function save(){ db.saved = Date.now(); localStorage.setItem(KEY, JSON.stringify(db)); if(typeof GS!=="undefined") GS.changed(); }
 if(!db.done) db.done = {};
 if(!db.ignored) db.ignored = {};
 if(!db.fired) db.fired = {};
@@ -547,24 +556,30 @@ function gcalUrl(a){
   } else { dates = d+"/"+iso(addDays(parse(a.date),1)).replace(/-/g,""); }
   const p = new URLSearchParams({action:"TEMPLATE", text:a.title, dates});
   try{ p.set("ctz", Intl.DateTimeFormat().resolvedOptions().timeZone); }catch(e){}
-  const BYDAY = ["SU","MO","TU","WE","TH","FR","SA"], sd = parse(a.date), nth = Math.ceil(sd.getDate()/7);
-  const rr = {daily:"FREQ=DAILY", weekdays:"FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
-    weekly:"FREQ=WEEKLY;BYDAY="+BYDAY[sd.getDay()], "2weeks":"FREQ=WEEKLY;INTERVAL=2;BYDAY="+BYDAY[sd.getDay()],
-    monthly:"FREQ=MONTHLY;BYMONTHDAY="+sd.getDate(), monthlyDow:"FREQ=MONTHLY;BYDAY="+(nth===5?-1:nth)+BYDAY[sd.getDay()],
-    yearly:"FREQ=YEARLY;BYMONTH="+(sd.getMonth()+1)+";BYMONTHDAY="+sd.getDate()}[a.repeat];
+  const rr = rruleOf(a);
   let details = a.notes || "";
   if(rr){
-    let until = "";
-    if(a.until){
-      if(a.time){ const u = parse(a.until); u.setHours(23,59,59); until = ";UNTIL="+u.toISOString().replace(/[-:]/g,"").replace(/\.\d+Z$/,"Z"); }
-      else until = ";UNTIL="+a.until.replace(/-/g,"");
-    }
-    p.set("recur", "RRULE:"+rr+until);
+    p.set("recur", rr);
     details = (details ? details+"\n\n" : "")+"Repeats: "+repeatText(a);
   }
   if(details) p.set("details", details);
   if(a.where) p.set("location", a.where);
   return "https://calendar.google.com/calendar/render?"+p.toString();
+}
+// The repeat rule in the standard form Google Calendar understands.
+function rruleOf(a){
+  const BYDAY = ["SU","MO","TU","WE","TH","FR","SA"], sd = parse(a.date), nth = Math.ceil(sd.getDate()/7);
+  const rr = {daily:"FREQ=DAILY", weekdays:"FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+    weekly:"FREQ=WEEKLY;BYDAY="+BYDAY[sd.getDay()], "2weeks":"FREQ=WEEKLY;INTERVAL=2;BYDAY="+BYDAY[sd.getDay()],
+    monthly:"FREQ=MONTHLY;BYMONTHDAY="+sd.getDate(), monthlyDow:"FREQ=MONTHLY;BYDAY="+(nth===5?-1:nth)+BYDAY[sd.getDay()],
+    yearly:"FREQ=YEARLY;BYMONTH="+(sd.getMonth()+1)+";BYMONTHDAY="+sd.getDate()}[a.repeat];
+  if(!rr) return "";
+  let until = "";
+  if(a.until){
+    if(a.time){ const u = parse(a.until); u.setHours(23,59,59); until = ";UNTIL="+u.toISOString().replace(/[-:]/g,"").replace(/\.\d+Z$/,"Z"); }
+    else until = ";UNTIL="+a.until.replace(/-/g,"");
+  }
+  return "RRULE:"+rr+until;
 }
 function hasJournal(s){ const j = db.journal[s]; return j && (j.text||"").trim().length>0; }
 
@@ -857,7 +872,9 @@ $("stNotify").onclick = async ()=>{
   db.settings.notify = true; save(); $("stMsg").textContent = notifyState();
 };
 $("stTest").onclick = ()=>{ $("bkDlg").close(); alertNow("Test reminder", "This is how a reminder looks.", "test"); };
-$("menuBtn").onclick = ()=>{ $("stMsg").textContent = notifyState(); $("bkMsg").textContent = db.saved ? "Last change: "+new Date(db.saved).toLocaleString() : ""; $("bkDlg").showModal(); };
+$("menuBtn").onclick = ()=>{ $("stMsg").textContent = notifyState();
+  $("gMsg").textContent = GS.status() || (!GS.canUse() ? "Works in the online copy at triqstr.github.io/My-Calendar, not in a downloaded file." : GS.on() ? "Connected." : "Not connected.");
+  $("gOn").classList.toggle("hidden", GS.on()); $("gNow").classList.toggle("hidden", !GS.on()); $("gOff").classList.toggle("hidden", !GS.on()); $("bkMsg").textContent = db.saved ? "Last change: "+new Date(db.saved).toLocaleString() : ""; $("bkDlg").showModal(); };
 $("bkClose").onclick = ()=>$("bkDlg").close();
 $("bkPrint").onclick = ()=>{ $("bkDlg").close(); setTimeout(()=>window.print(), 200); };
 $("bkSave").onclick = ()=>{
@@ -883,7 +900,7 @@ $("bkFile").onchange = e=>{
         Object.keys(d.journal).forEach(k=>{ const mine = db.journal[k], theirs = d.journal[k];
           if(!mine || (theirs.updated||0) > (mine.updated||0)) db.journal[k] = theirs; });
         Object.assign(db.done, d.done||{});
-      } else { db = {appts:d.appts, journal:d.journal, done:d.done||{}, ignored:d.ignored||{}, fired:d.fired||{}, settings:d.settings||db.settings}; }
+      } else { db = {appts:d.appts, journal:d.journal, done:d.done||{}, ignored:d.ignored||{}, fired:d.fired||{}, settings:d.settings||db.settings, google:db.google}; }
       save(); render(); $("bkMsg").textContent = "Backup loaded.";
     }catch(err){ $("bkMsg").textContent = "That file is not a calendar backup."; }
     e.target.value = "";
@@ -937,6 +954,7 @@ function checkReminders(first){
       if(at > now) return;
       db.fired[k] = Date.now();
       const body = (a.time ? fmtTime(a.time) : "All day")+" · "+nice(s,"noyear")+(a.where?" · "+a.where:"");
+      if(GS.covers(a)) return; // Google Calendar sends this one
       if(now - st > 30*60000) missed.push(a.title+" ("+body+")");
       else alertNow(a.title, body, k, s);
     });
@@ -952,6 +970,138 @@ if("serviceWorker" in navigator && location.protocol==="https:"){
   navigator.serviceWorker.register("sw.js").catch(()=>{});
   navigator.serviceWorker.addEventListener("message", e=>{ if(e.data && e.data.day) openDay(e.data.day); });
 }
+
+/* ---------- Google Calendar connection ---------- */
+// Uses the calendar.app.created permission: the app can only see and change the one
+// calendar it makes ("My Calendar"), never your other calendars.
+var GS = (function(){
+  const CLIENT_ID = "247499483178-bhavgno22gpkcjule9iue7o2ojgj6mmt.apps.googleusercontent.com";
+  const SCOPE = "https://www.googleapis.com/auth/calendar.app.created";
+  const API = "https://www.googleapis.com/calendar/v3";
+  const CAL_NAME = "My Calendar";
+  const TZ = (()=>{ try{ return Intl.DateTimeFormat().resolvedOptions().timeZone; }catch(e){ return "America/Chicago"; } })();
+  let token = null, until = 0, busy = false, again = false, timer = null, status = "";
+  const g = () => db.google || (db.google = {on:false, cal:"", map:{}, sig:{}});
+  const canUse = () => location.protocol === "https:";
+  const hasToken = () => !!token && Date.now() < until - 60e3;
+  function say(t){ status = t; const m = $("gMsg"); if(m) m.textContent = t; pill();
+    const on = g().on; $("gOn").classList.toggle("hidden", on); $("gNow").classList.toggle("hidden", !on); $("gOff").classList.toggle("hidden", !on); }
+  function loadGis(){
+    if(window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+    return new Promise((ok,bad)=>{ const sc = document.createElement("script"); sc.src = "https://accounts.google.com/gsi/client"; sc.async = true;
+      sc.onload = ok; sc.onerror = ()=>bad(new Error("Couldn't reach Google. Check your internet.")); document.head.appendChild(sc); });
+  }
+  async function getToken(consent){
+    if(hasToken()) return token;
+    await loadGis();
+    return new Promise((ok,bad)=>{
+      const give = setTimeout(()=>bad(new Error("Sign-in didn't finish. Tap to try again.")), 120e3);
+      const c = google.accounts.oauth2.initTokenClient({ client_id: CLIENT_ID, scope: SCOPE,
+        callback: r=>{ clearTimeout(give);
+          if(r && r.access_token && (!google.accounts.oauth2.hasGrantedAllScopes || google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE))){ token = r.access_token; until = Date.now()+(r.expires_in||3600)*1000; ok(token); }
+          else bad(new Error(r && r.error ? "Google said: "+r.error : "Please tick the box to let the app use its calendar, then try again.")); },
+        error_callback: e=>{ clearTimeout(give); bad(new Error(e && e.type==="popup_failed_to_open" ? "The sign-in window was blocked. Tap to try again." : "Sign-in was closed. Tap to try again.")); } });
+      c.requestAccessToken({ prompt: consent ? "consent" : "" });
+    });
+  }
+  async function api(method, path, body){
+    let r;
+    try{ r = await fetch(API+path, { method, headers: Object.assign({Authorization:"Bearer "+token}, body?{"Content-Type":"application/json"}:{}), body: body?JSON.stringify(body):undefined }); }
+    catch(e){ throw new Error("Couldn't reach Google. Check your internet and tap to try again."); }
+    if(r.status===401){ token = null; throw new Error("Google sign-in ran out. Tap to send."); }
+    if(r.status===404 || r.status===410) return null;
+    if(r.status===403){ const t = await r.text(); throw new Error(/accessNotConfigured|has not been used|disabled/i.test(t) ? "The Google Calendar API isn't turned on yet in Google Cloud." : "Google refused ("+r.status+")."); }
+    if(!r.ok) throw new Error("Google Calendar said "+r.status+".");
+    return r.status===204 ? {} : r.json();
+  }
+  async function calendar(){
+    const G = g();
+    if(G.cal){ const c = await api("GET", "/calendars/"+encodeURIComponent(G.cal)); if(c) return G.cal; }
+    const c = await api("POST", "/calendars", {summary: CAL_NAME, timeZone: TZ});
+    G.cal = c.id; G.map = {}; G.sig = {}; save();
+    return G.cal;
+  }
+  // which appointments belong in Google: anything repeating, or anything from yesterday on
+  const wanted = a => (a.repeat && a.repeat!=="none") ? (!a.until || a.until >= iso(addDays(parse(todayIso()),-1))) : a.date >= iso(addDays(parse(todayIso()),-1));
+  function eventOf(a){
+    const e = { summary: a.title, location: a.where || "", description: (a.notes||"") + (a.from ? "" : ""), };
+    if(a.time){
+      let en = a.end; if(!en || en <= a.time){ const [h,m] = a.time.split(":").map(Number); const t = Math.min(h*60+m+60, 23*60+59); en = pad(Math.floor(t/60))+":"+pad(t%60); }
+      e.start = {dateTime: a.date+"T"+a.time+":00", timeZone: TZ}; e.end = {dateTime: a.date+"T"+en+":00", timeZone: TZ};
+    } else { e.start = {date: a.date}; e.end = {date: iso(addDays(parse(a.date),1))}; }
+    const rr = rruleOf(a);
+    if(rr){
+      e.recurrence = [rr];
+      if(a.skip && a.skip.length) e.recurrence.push(a.time ? "EXDATE;TZID="+TZ+":"+a.skip.map(d=>d.replace(/-/g,"")+"T"+a.time.replace(":","")+"00").join(",")
+                                                          : "EXDATE;VALUE=DATE:"+a.skip.map(d=>d.replace(/-/g,"")).join(","));
+    }
+    const lead = leadOf(a);
+    // all-day items: Google counts back from midnight, so 900 minutes = 9 AM the day before
+    e.reminders = { useDefault:false, overrides: lead < 0 ? [] : [{method:"popup", minutes: a.time ? lead : 900}] };
+    return e;
+  }
+  const sigOf = a => JSON.stringify(eventOf(a));
+  function pending(){
+    const G = g(); if(!G.on) return 0;
+    let n = 0; const ids = new Set();
+    db.appts.forEach(a=>{ if(!wanted(a)) return; ids.add(a.id); if(G.sig[a.id] !== sigOf(a)) n++; });
+    Object.keys(G.map).forEach(id=>{ if(!ids.has(id)) n++; });
+    return n;
+  }
+  async function push(consent){
+    const G = g();
+    if(!canUse()){ say("Google Calendar works in the online copy (triqstr.github.io/My-Calendar)."); return; }
+    if(busy){ again = true; return; }
+    busy = true; say("Sending to Google Calendar…");
+    try{
+      await getToken(consent);
+      const cal = encodeURIComponent(await calendar());
+      const ids = new Set(); let sent = 0;
+      for(const a of db.appts.slice()){
+        if(!wanted(a)) continue; ids.add(a.id);
+        const sig = sigOf(a); if(G.sig[a.id] === sig && G.map[a.id]) continue;
+        const ev = eventOf(a); let r = null;
+        if(G.map[a.id]) r = await api("PUT", "/calendars/"+cal+"/events/"+encodeURIComponent(G.map[a.id]), ev);
+        if(!r) r = await api("POST", "/calendars/"+cal+"/events", ev);
+        G.map[a.id] = r.id; G.sig[a.id] = sig; sent++; save();
+      }
+      for(const id of Object.keys(G.map)){
+        if(ids.has(id)) continue;
+        await api("DELETE", "/calendars/"+cal+"/events/"+encodeURIComponent(G.map[id]));
+        delete G.map[id]; delete G.sig[id]; sent++; save();
+      }
+      G.on = true; G.last = Date.now(); save();
+      say("Google Calendar is up to date ("+new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})+").");
+    }catch(e){ say(e.message || "Didn't send this time. Tap to try again."); }
+    finally{ busy = false; if(again){ again = false; push(false); } }
+  }
+  function pill(){
+    const b = $("gPill"); if(!b) return;
+    const G = g(); if(!G.on || !canUse()){ b.classList.add("hidden"); return; }
+    b.classList.remove("hidden");
+    const n = pending();
+    b.textContent = busy ? "Google ⟳" : n ? "Google: tap to send ("+n+")" : "Google ✓";
+    b.title = status || "Google Calendar";
+    b.style.borderColor = n && !busy ? "var(--warn)" : "";
+  }
+  // after any change: send soon if Google's 1-hour sign-in is still good, otherwise show the pill
+  function changed(){
+    const G = g(); if(!G.on || !canUse()) return;
+    pill();
+    if(hasToken()){ clearTimeout(timer); timer = setTimeout(()=>push(false), 2500); }
+  }
+  return {
+    canUse, status: ()=>status, pill, changed, now: ()=>push(false),
+    covers: a => { const G = g(); return G.on && !!G.map[a.id] && G.sig[a.id] === sigOf(a); },
+    start: ()=>push(true),
+    stop(){ const G = g(); G.on = false; token = null; save(); pill(); say("Disconnected. Events already in Google stay there; this page stops changing them."); },
+    on: ()=>g().on,
+  };
+})();
+$("gOn").onclick = ()=>GS.start();
+$("gNow").onclick = ()=>GS.now();
+$("gOff").onclick = ()=>GS.stop();
+$("gPill").onclick = ()=>GS.now();
 
 /* ---------- misc ---------- */
 function esc(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -981,6 +1131,7 @@ document.addEventListener("keydown", e=>{
 });
 show(state.view);
 checkReminders(true);
+GS.pill();
 })();
 </script>
 </body>
