@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appointment Calendar &amp; Journal</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#2f6f73">
+<style>
+  :root{
+    --bg:#f6f4ef; --paper:#fffdf8; --ink:#2b2a27; --muted:#76716a; --line:#e3ddd2;
+    --accent:#2f6f73; --accent-soft:#dcecec; --warn:#b3412f; --today:#f3d27a; --appt:#2f6f73; --jour:#9a6b2f;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+  button,input,select,textarea{font:inherit;color:inherit}
+  header{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--line)}
+  .bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;max-width:1200px;margin:0 auto}
+  .bar h1{font-size:18px;margin:0 8px 0 0;white-space:nowrap}
+  .tabs{display:flex;gap:4px;flex-wrap:wrap}
+  .tab{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer}
+  .tab.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .spacer{flex:1}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.danger{color:var(--warn)}
+  .btn.small{padding:3px 8px;font-size:14px}
+  main{max-width:1200px;margin:0 auto;padding:12px}
+  .nav{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+  .nav h2{margin:0;font-size:22px;min-width:200px}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .hidden{display:none!important}
+  .muted{color:var(--muted)}
+
+  /* Month */
+  .month{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid var(--line);border-left:1px solid var(--line);background:var(--paper);border-radius:8px;overflow:hidden}
+  .dow{font-size:13px;font-weight:600;text-align:center;padding:6px 0;background:#efeae0;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .cell{min-height:104px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px;cursor:pointer;overflow:hidden;position:relative}
+  .cell:hover{background:#faf6ec}
+  .cell.other{background:#f8f6f1;color:#b2ada4}
+  .cell.today .num{background:var(--today);border-radius:50%}
+  .cell.sel{outline:2px solid var(--accent);outline-offset:-2px}
+  .num{display:inline-block;min-width:26px;height:26px;line-height:26px;text-align:center;font-weight:600;font-size:14px}
+  .hol{font-size:11px;color:var(--warn);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ev{display:block;font-size:12px;background:var(--accent-soft);color:#1f4d50;border-radius:4px;padding:1px 4px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ev.done{text-decoration:line-through;opacity:.6}
+  .jmark{position:absolute;top:6px;right:6px;font-size:12px;color:var(--jour)}
+  .more{font-size:11px;color:var(--muted)}
+
+  /* Day / journal page */
+  .daygrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .daygrid h3{margin:0 0 8px;font-size:17px;display:flex;align-items:center;gap:8px}
+  .alist{list-style:none;margin:0;padding:0}
+  .alist li{display:flex;gap:10px;padding:8px 4px;border-bottom:1px solid var(--line);align-items:flex-start}
+  .alist .t{min-width:78px;font-weight:600;color:var(--accent)}
+  .alist .what{flex:1}
+  .alist .what small{display:block;color:var(--muted)}
+  .alist li.done .what{text-decoration:line-through;opacity:.6}
+  textarea.journal{width:100%;min-height:340px;border:1px solid var(--line);border-radius:8px;padding:10px;background:
+    repeating-linear-gradient(#fffdf8 0 27px,#ebe5d8 27px 28px);line-height:28px;resize:vertical}
+  .moods{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+  .mood{border:1px solid var(--line);background:#fff;border-radius:16px;padding:2px 10px;cursor:pointer;font-size:14px}
+  .mood.on{background:var(--jour);border-color:var(--jour);color:#fff}
+  .saved{font-size:13px;color:var(--muted)}
+  .tip{font-size:13px;color:var(--muted);margin-top:6px}
+  #jRem{margin-top:8px;font-size:14px}
+  .remrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--line)}
+  .remrow span{flex:1;min-width:180px}
+  a.btn{text-decoration:none;display:inline-block}
+  .alist a{color:var(--accent)}
+  .jtag{font-size:11px;background:#f1e5d2;color:var(--jour);border-radius:4px;padding:0 4px;margin-left:4px}
+  #toasts{position:fixed;right:12px;bottom:12px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:360px}
+  .toast{background:#2b2a27;color:#fff;border-radius:10px;padding:10px 12px;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;gap:8px;align-items:flex-start}
+  .toast b{display:block}
+  .toast span{white-space:pre-line;font-size:14px}
+  .toast button{background:none;border:1px solid #777;color:#fff;border-radius:6px;cursor:pointer;padding:2px 8px}
+
+  /* Journal list */
+  .jentry{border-bottom:1px solid var(--line);padding:10px 0}
+  .jentry h4{margin:0 0 4px;font-size:15px;color:var(--jour);cursor:pointer}
+  .jentry p{margin:0;white-space:pre-wrap}
+
+  /* Perpetual */
+  .yeargrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .mini{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px}
+  .mini h4{margin:0 0 4px;text-align:center;font-size:15px;cursor:pointer;color:var(--accent)}
+  .mini table{width:100%;border-collapse:collapse;font-size:13px;text-align:center}
+  .mini th{font-weight:600;color:var(--muted);font-size:11px}
+  .mini td{padding:2px 0;cursor:pointer;border-radius:4px}
+  .mini td:hover{background:var(--accent-soft)}
+  .mini td.today{background:var(--today);font-weight:700}
+  .mini td.has{text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:2px;font-weight:600}
+  .mini td.holi{color:var(--warn)}
+  .finder{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .finder input,.finder select{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff}
+  #findOut{font-weight:600}
+
+  /* Agenda */
+  .agday{margin-top:10px}
+  .agday h4{margin:0 0 4px;font-size:15px;color:var(--accent);cursor:pointer}
+
+  /* Dialog */
+  dialog{border:none;border-radius:14px;padding:0;max-width:460px;width:94%}
+  dialog::backdrop{background:rgba(0,0,0,.35)}
+  .dlg{padding:16px}
+  .dlg h3{margin:0 0 10px}
+  .row{display:flex;gap:8px;margin-bottom:8px}
+  .row>label{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13px;color:var(--muted)}
+  .row select{width:100%}
+  .row input,.row select,.row textarea{border:1px solid var(--line);border-radius:8px;padding:7px 8px;background:#fff;color:var(--ink);font-size:16px}
+  .row textarea{min-height:70px}
+  .ends>span{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:var(--ink);font-size:16px;margin-top:4px}
+  .ends>span label{display:flex;align-items:center;gap:4px;cursor:pointer}
+  .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+
+  input[type=search]{border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:200px;background:#fff}
+
+  @media (max-width:800px){
+    .daygrid{grid-template-columns:1fr}
+    .yeargrid{grid-template-columns:repeat(2,1fr)}
+    .cell{min-height:64px;padding:2px}
+    .ev{font-size:10px;padding:0 2px}
+    .hol{font-size:9px}
+    .num{min-width:22px;height:22px;line-height:22px;font-size:13px}
+    .nav h2{font-size:18px;min-width:0}
+    .bar h1{font-size:16px;width:100%}
+  }
+  @media (max-width:420px){
+    .yeargrid{grid-template-columns:1fr 1fr;gap:6px}
+    .mini{padding:4px}
+    .mini table{font-size:11px}
+    .tab{padding:5px 8px;font-size:14px}
+    .ev{display:none}
+    .cell .dots{display:block}
+  }
+  .dots{display:none;font-size:10px;color:var(--appt);letter-spacing:1px}
+  @media print{
+    header,.nav .btn,.noprint{display:none!important}
+    body{background:#fff}
+    .card,.mini,.month{border-color:#999}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>📅 Calendar &amp; Journal</h1>
+    <div class="tabs">
+      <button class="tab" data-view="month">Month</button>
+      <button class="tab" data-view="day">Day &amp; Journal</button>
+      <button class="tab" data-view="agenda">Upcoming</button>
+      <button class="tab" data-view="journal">Journal</button>
+      <button class="tab" data-view="year">Perpetual</button>
+    </div>
+    <span class="spacer"></span>
+    <button class="btn small" id="todayBtn">Today</button>
+    <button class="btn small" id="menuBtn">⚙ Settings</button>
+  </div>
+</header>
+
+<main>
+  <!-- MONTH -->
+  <section id="v-month">
+    <div class="nav">
+      <button class="btn" id="mPrev">◀</button>
+      <h2 id="mTitle"></h2>
+      <button class="btn" id="mNext">▶</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="mAdd">+ Appointment</button>
+    </div>
+    <div class="month" id="monthGrid"></div>
+  </section>
+
+  <!-- DAY + JOURNAL -->
+  <section id="v-day" class="hidden">
+    <div class="nav">
+      <button class="btn" id="dPrev">◀</button>
+      <h2 id="dTitle"></h2>
+      <button class="btn" id="dNext">▶</button>
+      <span class="spacer"></span>
+      <input type="date" id="dPick" class="btn">
+    </div>
+    <div class="daygrid">
+      <div class="card">
+        <h3>Appointments <span class="spacer"></span><button class="btn small primary" id="dAdd">+ Add</button></h3>
+        <div id="dHol" class="hol" style="font-size:14px;margin-bottom:6px"></div>
+        <ul class="alist" id="dList"></ul>
+      </div>
+      <div class="card">
+        <h3>Journal <span class="spacer"></span><span class="saved" id="jSaved"></span></h3>
+        <div class="moods" id="moods"></div>
+        <textarea class="journal" id="jText" placeholder="Write about your day…&#10;&#10;To set a reminder, just write it on its own line, like:&#10;Dr. Patel Friday 2:30pm&#10;Pick up meds tomorrow at 10am&#10;Call Mary 12/20 at 3"></textarea>
+        <div class="tip">Tip: a line with a date or time becomes a reminder (like <i>Dentist 1/8 at 9am</i>). Lines about times already past stay as plain journal.</div>
+        <div id="jRem"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- AGENDA -->
+  <section id="v-agenda" class="hidden">
+    <div class="nav">
+      <h2>Upcoming appointments</h2>
+      <span class="spacer"></span>
+      <select id="agRange" class="btn">
+        <option value="7">Next 7 days</option>
+        <option value="30" selected>Next 30 days</option>
+        <option value="90">Next 90 days</option>
+        <option value="365">Next year</option>
+      </select>
+    </div>
+    <div class="card" id="agList"></div>
+  </section>
+
+  <!-- JOURNAL LIST -->
+  <section id="v-journal" class="hidden">
+    <div class="nav">
+      <h2>Journal</h2>
+      <span class="spacer"></span>
+      <input type="search" id="jSearch" placeholder="Search journal…">
+      <button class="btn primary" id="jToday">Write today</button>
+    </div>
+    <div class="card" id="jList"></div>
+  </section>
+
+  <!-- PERPETUAL -->
+  <section id="v-year" class="hidden">
+    <div class="nav">
+      <button class="btn" id="yPrev">◀</button>
+      <h2><input type="number" id="yInput" min="1" max="9999" style="width:110px;font-size:22px;font-weight:600;border:1px solid var(--line);border-radius:8px;padding:2px 6px;background:#fff"></h2>
+      <button class="btn" id="yNext">▶</button>
+      <span class="spacer"></span>
+      <span class="muted" id="yInfo"></span>
+    </div>
+    <div class="card finder noprint">
+      <b>What day of the week?</b>
+      <select id="fMonth"></select>
+      <input type="number" id="fDay" min="1" max="31" style="width:70px" placeholder="Day">
+      <input type="number" id="fYear" min="1" max="9999" style="width:90px" placeholder="Year">
+      <span id="findOut"></span>
+    </div>
+    <div class="yeargrid" id="yearGrid"></div>
+    <p class="muted" style="font-size:13px">Works for any year 1 to 9999 (Gregorian calendar). Underlined dates have appointments or journal entries. Red dates are U.S. holidays. Tap a date to open it.</p>
+  </section>
+</main>
+
+<!-- Appointment dialog -->
+<dialog id="apDlg">
+  <form class="dlg" method="dialog" id="apForm">
+    <h3 id="apHead">New appointment</h3>
+    <div class="row"><label>What<input id="apTitle" required placeholder="e.g. Dr. visit"></label></div>
+    <div class="row">
+      <label>Date<input type="date" id="apDate" required></label>
+    </div>
+    <div class="row">
+      <label>🔁 Repeats<select id="apRepeat">
+        <option value="none">Does not repeat</option>
+        <option value="daily">Every day</option>
+        <option value="weekdays">Every weekday (Mon–Fri)</option>
+        <option value="weekly">Every week</option>
+        <option value="2weeks">Every 2 weeks</option>
+        <option value="monthly">Every month</option>
+        <option value="monthlyDow">Every month</option>
+        <option value="yearly">Every year</option>
+      </select></label>
+    </div>
+    <div class="row" id="apEndsRow">
+      <label class="ends">Ends
+        <span><label><input type="radio" name="apEnds" value="never" checked> Forever</label>
+        <label><input type="radio" name="apEnds" value="until"> On</label>
+        <input type="date" id="apUntil"></span>
+      </label>
+    </div>
+    <div class="row">
+      <label>Start<input type="time" id="apTime"></label>
+      <label>End<input type="time" id="apEnd"></label>
+    </div>
+    <div class="row"><label>Where<input id="apWhere" placeholder="Place or address"></label></div>
+    <div class="row"><label>Remind me<select id="apRemind">
+        <option value="">Use my usual setting</option>
+        <option value="0">At the start time</option>
+        <option value="10">10 minutes before</option>
+        <option value="30">30 minutes before</option>
+        <option value="60">1 hour before</option>
+        <option value="120">2 hours before</option>
+        <option value="1440">1 day before</option>
+        <option value="-1">No reminder</option>
+      </select></label></div>
+    <div class="row"><label>Notes<textarea id="apNotes" placeholder="Bring list of medicines, questions to ask…"></textarea></label></div>
+    <div class="acts">
+      <button type="button" class="btn danger" id="apDel">Delete</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="apCancel">Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Backup dialog -->
+<dialog id="bkDlg">
+  <div class="dlg">
+    <h3>Reminders</h3>
+    <div class="row">
+      <label>Usually remind me<select id="stLead">
+        <option value="0">At the start time</option>
+        <option value="10">10 minutes before</option>
+        <option value="30">30 minutes before</option>
+        <option value="60">1 hour before</option>
+        <option value="120">2 hours before</option>
+        <option value="1440">1 day before</option>
+      </select></label>
+    </div>
+    <div class="acts" style="justify-content:flex-start;margin-top:0"><button class="btn" id="stNotify">Turn on pop-up alerts</button><button class="btn" id="stTest">Test</button></div>
+    <p class="muted" id="stMsg" style="font-size:14px;margin:6px 0 0"></p>
+    <p class="muted" style="font-size:13px;margin:6px 0 14px">Alerts pop up while this calendar is open (a tab or the installed app can be in the background). If it is fully closed, alerts can't go off, so you'll see missed ones next time you open it. For alerts you can count on, tap <b>+ Add to Google Calendar</b> on an appointment.</p>
+    <h3>Backup &amp; move to another device</h3>
+    <p class="muted" style="margin-top:0">Your appointments and journal are saved in this browser only. To move them between your PC and phone, save a backup file on one and open it on the other (Google Drive works well for this).</p>
+    <div class="acts" style="justify-content:flex-start;flex-wrap:wrap">
+      <button class="btn primary" id="bkSave">Save backup file</button>
+      <button class="btn" id="bkLoad">Open backup file…</button>
+      <button class="btn" id="bkPrint">Print this view</button>
+      <input type="file" id="bkFile" accept=".json,application/json" class="hidden">
+    </div>
+    <p class="muted" id="bkMsg" style="font-size:14px"></p>
+    <div class="acts"><button class="btn" id="bkClose">Close</button></div>
+  </div>
+</dialog>
+
+<div id="toasts"></div>
+<script>
+(function(){
+"use strict";
+const KEY = "apptJournal.v1";
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const DOW = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const DOWL = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const MOODS = ["😀 Great","🙂 Good","😐 OK","😕 Low","😣 Rough"];
+const $ = id => document.getElementById(id);
+
+/* ---------- storage ---------- */
+let db = load();
+function load(){
+  try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d && d.appts && d.journal) return d; }catch(e){}
+  return {appts:[], journal:{}, done:{}};
+}
+function save(){ db.saved = Date.now(); localStorage.setItem(KEY, JSON.stringify(db)); }
+if(!db.done) db.done = {};
+if(!db.ignored) db.ignored = {};
+if(!db.fired) db.fired = {};
+if(!db.settings) db.settings = {lead:30, notify:false};
+
+/* ---------- date helpers (work for years 1-9999) ---------- */
+function mk(y,m,d){ const t = new Date(2000,0,1); t.setFullYear(y,m,d); t.setHours(0,0,0,0); return t; }
+function pad(n,w){ return String(n).padStart(w||2,"0"); }
+function iso(dt){ return pad(dt.getFullYear(),4)+"-"+pad(dt.getMonth()+1)+"-"+pad(dt.getDate()); }
+function parse(s){ const [y,m,d] = s.split("-").map(Number); return mk(y,m-1,d); }
+function addDays(dt,n){ return mk(dt.getFullYear(),dt.getMonth(),dt.getDate()+n); }
+function dim(y,m){ return mk(y,m+1,0).getDate(); }
+function isLeap(y){ return (y%4===0 && y%100!==0) || y%400===0; }
+function todayIso(){ return iso(new Date()); }
+function nice(s,opt){
+  const d = parse(s);
+  return DOWL[d.getDay()]+", "+MONTHS[d.getMonth()]+" "+d.getDate()+(opt==="noyear"?"":", "+d.getFullYear());
+}
+function fmtTime(t){
+  if(!t) return "";
+  let [h,m] = t.split(":").map(Number); const ap = h>=12?"PM":"AM"; h = h%12||12;
+  return h+":"+pad(m)+" "+ap;
+}
+
+/* ---------- US holidays ---------- */
+function nthDow(y,m,dow,n){ // n=-1 for last
+  if(n>0){ const first = mk(y,m,1).getDay(); return 1+((dow-first+7)%7)+(n-1)*7; }
+  const last = dim(y,m); const ld = mk(y,m,last).getDay(); return last-((ld-dow+7)%7);
+}
+function easter(y){ // Anonymous Gregorian algorithm
+  const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),
+  h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),
+  mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1; return [mo-1,da];
+}
+const holCache = {};
+function holidays(y){
+  if(holCache[y]) return holCache[y];
+  const h = {}; const put=(m,d,n)=>{ h[pad(m+1)+"-"+pad(d)] = n; };
+  put(0,1,"New Year's Day");
+  put(0,nthDow(y,0,1,3),"Martin Luther King Jr. Day");
+  put(1,14,"Valentine's Day");
+  put(1,nthDow(y,1,1,3),"Presidents' Day");
+  put(2,17,"St. Patrick's Day");
+  const [em,ed] = easter(y); put(em,ed,"Easter");
+  put(4,nthDow(y,4,0,2),"Mother's Day");
+  put(4,nthDow(y,4,1,-1),"Memorial Day");
+  put(5,19,"Juneteenth");
+  put(5,nthDow(y,5,0,3),"Father's Day");
+  put(6,4,"Independence Day");
+  put(8,nthDow(y,8,1,1),"Labor Day");
+  put(9,31,"Halloween");
+  put(10,11,"Veterans Day");
+  put(10,nthDow(y,10,4,4),"Thanksgiving");
+  put(11,24,"Christmas Eve");
+  put(11,25,"Christmas");
+  put(11,31,"New Year's Eve");
+  return holCache[y] = h;
+}
+function holidayOn(s){ return holidays(+s.slice(0,4))[s.slice(5)] || ""; }
+
+/* ---------- appointments incl. repeats ---------- */
+function occursOn(a, s){
+  if(a.date === s) return true;
+  if(!a.repeat || a.repeat==="none") return false;
+  if(s < a.date) return false;
+  if(a.until && s > a.until) return false;
+  if(a.skip && a.skip.includes(s)) return false;
+  const st = parse(a.date), d = parse(s);
+  switch(a.repeat){
+    case "daily": return true;
+    case "weekdays": return d.getDay()>0 && d.getDay()<6;
+    case "monthlyDow": {
+      if(d.getDay()!==st.getDay()) return false;
+      const n = Math.ceil(st.getDate()/7);
+      if(n===5) return d.getDate()+7 > dim(d.getFullYear(), d.getMonth()); // last one of the month
+      return Math.ceil(d.getDate()/7)===n;
+    }
+    case "weekly": return Math.round((d-st)/864e5)%7===0;
+    case "2weeks": return Math.round((d-st)/864e5)%14===0;
+    case "monthly": return d.getDate()===st.getDate();
+    case "yearly": return d.getDate()===st.getDate() && d.getMonth()===st.getMonth();
+  }
+  return false;
+}
+function apptsOn(s){
+  return db.appts.filter(a=>occursOn(a,s)).sort((x,y)=>(x.time||"99").localeCompare(y.time||"99"));
+}
+function isDone(a,s){ return !!db.done[a.id+"|"+s]; }
+
+/* ---------- reading dates & times typed in the journal ---------- */
+const MON_RE = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?";
+const DAYS_RE = "(sunday|monday|tuesday|wednesday|thursday|friday|saturday)";
+const MON_IDX = {jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,sept:8,oct:9,nov:10,dec:11};
+function to24(h, min, ap){
+  h = +h; min = +(min||0);
+  if(h>23 || min>59) return null;
+  if(ap){ ap = ap[0].toLowerCase(); if(h<1||h>12) return null; if(ap==="p" && h<12) h+=12; if(ap==="a" && h===12) h=0; }
+  else if(h<=12){ if(h>=1 && h<=6) h+=12; } // "at 3" -> 3 PM, "at 9" -> 9 AM
+  return pad(h)+":"+pad(min);
+}
+function parseLine(line, base){
+  let L = " "+line+" ", date = null, time = null, end = null;
+  const cut = re => { L = L.replace(re, " "); };
+  const b = parse(base);
+  let m, repeat = "none", until = "";
+  // "until 3/1", "through May 5" -> end date for a repeat
+  if((m = L.match(new RegExp("\\b(?:until|till|thru|through|ending)\\s+((?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?)|(?:"+MON_RE+"\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s*\\d{4})?))","i")))){
+    const u = parseLine(m[1], base); if(u){ until = u.date; L = L.replace(m[0]," "); }
+  }
+  // repeats: "every Monday", "every other Friday", "every day", "weekly", "every month on the 3rd Tuesday"
+  if((m = L.match(/\b(?:every|each)\s+(other\s+|2nd\s+|second\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\b/i))){
+    repeat = m[1] ? "2weeks" : "weekly"; L = L.replace(m[0], " "+m[2]+" ");
+  }
+  else if((m = L.match(/\b(?:every\s+weekday|weekdays|mon(?:day)?\s*-\s*fri(?:day)?)\b/i))){ repeat = "weekdays"; L = L.replace(m[0]," "); }
+  else if((m = L.match(/\b(?:every\s+day|everyday|daily|each\s+day)\b/i))){ repeat = "daily"; L = L.replace(m[0]," "); }
+  else if((m = L.match(/\b(?:every\s+(?:other|2)\s+weeks?|biweekly)\b/i))){ repeat = "2weeks"; L = L.replace(m[0]," "); }
+  else if((m = L.match(/\b(?:every\s+week|each\s+week|weekly)\b/i))){ repeat = "weekly"; L = L.replace(m[0]," "); }
+  else if((m = L.match(/\b(?:every\s+month|each\s+month|monthly)\b/i))){ repeat = "monthly"; L = L.replace(m[0]," "); }
+  else if((m = L.match(/\b(?:every\s+year|each\s+year|yearly|annually)\b/i))){ repeat = "yearly"; L = L.replace(m[0]," "); }
+  // time range "2-3pm" / "2:30 - 3:15 pm"
+  if((m = L.match(/\b(?:from\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*(?:-|–|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)\b/i))){
+    time = to24(m[1], m[2], m[3]||m[6]); end = to24(m[4], m[5], m[6]);
+    if(time && end){ cut(m[0]); } else { time = end = null; }
+  }
+  if(!time && (m = L.match(/\b(?:at\s+|@\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|a|p)(?=[\s.,;!?)]|$)/i))){ time = to24(m[1], m[2], m[3]); if(time) cut(m[0]); }
+  if(!time && (m = L.match(/\b(?:at\s+|@\s*)?([01]?\d|2[0-3]):([0-5]\d)\b/i))){ time = to24(m[1], m[2]); if(time) cut(m[0]); }
+  if(!time && (m = L.match(/\b(?:at\s+)?(noon|midday)\b/i))){ time = "12:00"; cut(m[0]); }
+  if(!time && (m = L.match(/\b(?:at|@)\s*(\d{1,2})\b(?!\s*\/)/i))){ time = to24(m[1]); if(time) cut(m[0]); }
+  // dates
+  const fixYear = (mo, d, y) => {
+    if(y){ y = +y; if(y<100) y += 2000; return mk(y, mo, d); }
+    let t = mk(b.getFullYear(), mo, d);
+    if((b - t)/864e5 > 60) t = mk(b.getFullYear()+1, mo, d);
+    return t;
+  };
+  if((m = L.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/))){ date = mk(+m[1], m[2]-1, +m[3]); cut(m[0]); }
+  else if((m = L.match(/\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?\b/))){ if(+m[1]<=12 && +m[2]<=31){ date = fixYear(m[1]-1, +m[2], m[3]); cut(m[0]); } }
+  else if((m = L.match(new RegExp("\\b(?:on\\s+)?"+MON_RE+"\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(\\d{4}))?\\b","i")))){ date = fixYear(MON_IDX[m[1].toLowerCase()], +m[2], m[3]); cut(m[0]); }
+  else if((m = L.match(new RegExp("\\b(?:on\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?"+MON_RE+"(?:,?\\s*(\\d{4}))?\\b","i")))){ date = fixYear(MON_IDX[m[2].toLowerCase()], +m[1], m[3]); cut(m[0]); }
+  if(!date && (m = L.match(/\b(today|tonight|this morning|this afternoon|this evening)\b/i))){ date = b; cut(m[0]); if(!time && /night|evening/i.test(m[1])) {} }
+  if(!date && (m = L.match(/\b(?:day after tomorrow)\b/i))){ date = addDays(b,2); cut(m[0]); }
+  if(!date && (m = L.match(/\b(tomorrow|tmrw|tmw)\b/i))){ date = addDays(b,1); cut(m[0]); }
+  if(!date && (m = L.match(new RegExp("\\b(?:on\\s+)?(next|this)?\\s*"+DAYS_RE+"\\b","i")))){
+    const want = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"].indexOf(m[2].toLowerCase());
+    let n = (want - b.getDay() + 7) % 7;
+    if(n===0 && m[1] && m[1].toLowerCase()==="next") n = 7;
+    date = addDays(b, n); cut(m[0]);
+  }
+  if(!date && (m = L.match(/\bin\s+(\d{1,2})\s+(day|days|week|weeks)\b/i))){ date = addDays(b, +m[1]*(/week/i.test(m[2])?7:1)); cut(m[0]); }
+  if(!date && (m = L.match(/\b(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)\b/i))){
+    let t = mk(b.getFullYear(), b.getMonth(), +m[1]); if(t < b) t = mk(b.getFullYear(), b.getMonth()+1, +m[1]);
+    date = t; cut(m[0]);
+  }
+  if(!date && !time) return null;
+  if(date && isNaN(date)) return null;
+  let title = L.replace(/\s+/g," ").replace(/^[\s\-–•*,.:;]+|[\s\-–,.:;]+$/g,"").replace(/\s+(at|on|@|from|by)$/i,"").replace(/^(at|on|@)\s+/i,"").trim();
+  if(!title) title = "Reminder";
+  title = title.charAt(0).toUpperCase()+title.slice(1);
+  return { date: iso(date || b), time: time || "", end: end || "", title, repeat, until: repeat==="none" ? "" : until };
+}
+function lineKey(s){ return s.trim().toLowerCase().replace(/\s+/g," "); }
+// Keep reminders made from a journal page in step with its text.
+function syncJournalReminders(s){
+  const text = (db.journal[s] && db.journal[s].text) || "";
+  const now = new Date(), today = todayIso();
+  const lines = text.split(/\n/).map(l=>l.trim()).filter(Boolean);
+  const keys = new Set(lines.map(lineKey));
+  let changed = false;
+  db.appts = db.appts.filter(a=>{
+    if(a.from !== s) return true;
+    if(keys.has(a.line)) return true;
+    Object.keys(db.ignored).forEach(k=>{ if(k===s+"|"+a.line) delete db.ignored[k]; });
+    changed = true; return false;
+  });
+  const have = new Set(db.appts.filter(a=>a.from===s).map(a=>a.line));
+  lines.forEach(l=>{
+    const k = lineKey(l); if(have.has(k) || db.ignored[s+"|"+k]) return;
+    const p = parseLine(l, s); if(!p) return;
+    // Lines about things that already happened are just journal, not reminders.
+    if(p.repeat!=="none"){ /* repeats are always kept */ }
+    else if(p.time){ const [h,mi] = p.time.split(":").map(Number); const at = parse(p.date); at.setHours(h,mi); if(at < now) return; }
+    else if(p.date < today) return;
+    db.appts.push({ id: Date.now().toString(36)+Math.random().toString(36).slice(2,6), title:p.title, date:p.date, time:p.time, end:p.end,
+      where:"", notes:"From your journal: \""+l+"\"", repeat:p.repeat, until:p.until, from:s, line:k });
+    have.add(k); changed = true;
+  });
+  return changed;
+}
+
+/* ---------- Google Calendar link ---------- */
+function gcalUrl(a){
+  // Always the first date of a series, so Google's repeat lines up with ours.
+  const d = a.date.replace(/-/g,"");
+  let dates;
+  if(a.time){
+    const [h,m] = a.time.split(":").map(Number);
+    let en = a.end;
+    if(!en || en <= a.time){ const t = Math.min(h*60+m+60, 23*60+59); en = pad(Math.floor(t/60))+":"+pad(t%60); }
+    dates = d+"T"+a.time.replace(":","")+"00/"+d+"T"+en.replace(":","")+"00";
+  } else { dates = d+"/"+iso(addDays(parse(a.date),1)).replace(/-/g,""); }
+  const p = new URLSearchParams({action:"TEMPLATE", text:a.title, dates});
+  try{ p.set("ctz", Intl.DateTimeFormat().resolvedOptions().timeZone); }catch(e){}
+  const BYDAY = ["SU","MO","TU","WE","TH","FR","SA"], sd = parse(a.date), nth = Math.ceil(sd.getDate()/7);
+  const rr = {daily:"FREQ=DAILY", weekdays:"FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+    weekly:"FREQ=WEEKLY;BYDAY="+BYDAY[sd.getDay()], "2weeks":"FREQ=WEEKLY;INTERVAL=2;BYDAY="+BYDAY[sd.getDay()],
+    monthly:"FREQ=MONTHLY;BYMONTHDAY="+sd.getDate(), monthlyDow:"FREQ=MONTHLY;BYDAY="+(nth===5?-1:nth)+BYDAY[sd.getDay()],
+    yearly:"FREQ=YEARLY;BYMONTH="+(sd.getMonth()+1)+";BYMONTHDAY="+sd.getDate()}[a.repeat];
+  let details = a.notes || "";
+  if(rr){
+    let until = "";
+    if(a.until){
+      if(a.time){ const u = parse(a.until); u.setHours(23,59,59); until = ";UNTIL="+u.toISOString().replace(/[-:]/g,"").replace(/\.\d+Z$/,"Z"); }
+      else until = ";UNTIL="+a.until.replace(/-/g,"");
+    }
+    p.set("recur", "RRULE:"+rr+until);
+    details = (details ? details+"\n\n" : "")+"Repeats: "+repeatText(a);
+  }
+  if(details) p.set("details", details);
+  if(a.where) p.set("location", a.where);
+  return "https://calendar.google.com/calendar/render?"+p.toString();
+}
+function hasJournal(s){ const j = db.journal[s]; return j && (j.text||"").trim().length>0; }
+
+/* ---------- state ---------- */
+const state = { view:"month", ym:[new Date().getFullYear(), new Date().getMonth()], day:todayIso(), year:new Date().getFullYear() };
+try{ Object.assign(state, JSON.parse(sessionStorage.getItem(KEY+".ui"))||{}); }catch(e){}
+
+function show(v){
+  state.view = v;
+  document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on", b.dataset.view===v));
+  ["month","day","agenda","journal","year"].forEach(x=>$("v-"+x).classList.toggle("hidden", x!==v));
+  render();
+  sessionStorage.setItem(KEY+".ui", JSON.stringify({view:state.view, ym:state.ym, day:state.day, year:state.year}));
+}
+function render(){
+  if(state.view==="month") renderMonth();
+  if(state.view==="day") renderDay();
+  if(state.view==="agenda") renderAgenda();
+  if(state.view==="journal") renderJournal();
+  if(state.view==="year") renderYear();
+}
+function openDay(s){ state.day = s; show("day"); }
+
+/* ---------- month view ---------- */
+function renderMonth(){
+  const [y,m] = state.ym;
+  $("mTitle").textContent = MONTHS[m]+" "+y;
+  const g = $("monthGrid"); g.innerHTML = "";
+  DOW.forEach(d=>{ const e=document.createElement("div"); e.className="dow"; e.textContent=d; g.appendChild(e); });
+  const start = addDays(mk(y,m,1), -mk(y,m,1).getDay());
+  const weeks = Math.ceil((mk(y,m,1).getDay()+dim(y,m))/7);
+  const t = todayIso();
+  for(let i=0;i<weeks*7;i++){
+    const d = addDays(start,i), s = iso(d);
+    const c = document.createElement("div");
+    c.className = "cell"+(d.getMonth()!==m?" other":"")+(s===t?" today":"")+(s===state.day?" sel":"");
+    let html = '<span class="num">'+d.getDate()+'</span>';
+    if(hasJournal(s)) html += '<span class="jmark" title="Journal entry">✎</span>';
+    const h = holidayOn(s); if(h) html += '<span class="hol">'+esc(h)+'</span>';
+    const list = apptsOn(s);
+    list.slice(0,3).forEach(a=>{ html += '<span class="ev'+(isDone(a,s)?" done":"")+'">'+(a.time?fmtTime(a.time).replace(":00","")+" ":"")+esc(a.title)+'</span>'; });
+    if(list.length>3) html += '<span class="more">+'+(list.length-3)+' more</span>';
+    if(list.length) html += '<span class="dots">'+"●".repeat(Math.min(list.length,4))+'</span>';
+    c.innerHTML = html;
+    c.onclick = ()=>openDay(s);
+    g.appendChild(c);
+  }
+}
+function moveMonth(n){ let [y,m] = state.ym; m+=n; while(m<0){m+=12;y--;} while(m>11){m-=12;y++;} state.ym=[y,m]; show("month"); }
+
+/* ---------- day + journal ---------- */
+let jTimer = null;
+function renderDay(){
+  const s = state.day;
+  $("dTitle").textContent = nice(s);
+  $("dPick").value = s;
+  $("dHol").textContent = holidayOn(s);
+  renderDayAppts();
+  renderDayJournal();
+}
+function renderDayAppts(){
+  const s = state.day;
+  const ul = $("dList"); ul.innerHTML = "";
+  const list = apptsOn(s);
+  if(!list.length) ul.innerHTML = '<li class="muted">No appointments. Tap “+ Add”.</li>';
+  list.forEach(a=>{
+    const li = document.createElement("li"); if(isDone(a,s)) li.className="done";
+    li.innerHTML = '<input type="checkbox" title="Mark done" '+(isDone(a,s)?"checked":"")+'>'+
+      '<span class="t">'+(a.time?fmtTime(a.time):"All day")+(a.end?'<br><small class="muted">to '+fmtTime(a.end)+'</small>':"")+'</span>'+
+      '<span class="what"><b>'+esc(a.title)+'</b>'+(a.from?'<span class="jtag">from journal '+esc(nice(a.from,"noyear").replace(/^\w+, /,""))+'</span>':"")+
+      (repeatText(a)?'<small>🔁 '+esc(repeatText(a))+'</small>':"")+(a.where?'<small>📍 '+esc(a.where)+'</small>':"")+(a.notes?'<small style="white-space:pre-wrap">'+esc(a.notes)+'</small>':"")+
+      '<small><a target="_blank" rel="noopener" href="'+gcalUrl(a)+'">+ Add to Google Calendar</a></small></span>'+
+      '<button class="btn small">Edit</button>';
+    li.querySelector("input").onchange = e=>{ const k=a.id+"|"+s; if(e.target.checked) db.done[k]=1; else delete db.done[k]; save(); renderDayAppts(); };
+    li.querySelector("button").onclick = ()=>editAppt(a, s);
+    ul.appendChild(li);
+  });
+  // reminders this journal page made for other days
+  const made = db.appts.filter(a=>a.from===s && a.date!==s).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time));
+  const box = $("jRem"); box.innerHTML = "";
+  if(made.length){
+    box.innerHTML = '<b>Reminders set from this page:</b>';
+    made.forEach(a=>{
+      const div = document.createElement("div"); div.className = "remrow";
+      div.innerHTML = '<span>🔔 '+esc(nice(a.date,"noyear"))+(a.time?" · "+fmtTime(a.time):"")+' · <b>'+esc(a.title)+'</b></span>'+
+        '<a class="btn small" target="_blank" rel="noopener" href="'+gcalUrl(a)+'">+ Google Calendar</a><button class="btn small">Open</button>';
+      div.querySelector("button").onclick = ()=>openDay(a.date);
+      box.appendChild(div);
+    });
+  }
+}
+function renderDayJournal(){
+  const s = state.day;
+  const j = db.journal[s] || {};
+  $("jText").value = j.text || "";
+  $("jSaved").textContent = j.updated ? "Saved "+new Date(j.updated).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}) : "";
+  const mo = $("moods"); mo.innerHTML = "";
+  MOODS.forEach(md=>{
+    const b = document.createElement("button"); b.className = "mood"+(j.mood===md?" on":""); b.textContent = md;
+    b.onclick = ()=>{ saveJournal(); const cur = db.journal[s] || {text:""}; cur.mood = cur.mood===md ? "" : md; cur.updated = Date.now(); db.journal[s]=cur; save(); renderDayJournal(); };
+    mo.appendChild(b);
+  });
+}
+$("jText").addEventListener("input", ()=>{
+  $("jSaved").textContent = "Saving…";
+  clearTimeout(jTimer);
+  jTimer = setTimeout(saveJournal, 500);
+});
+$("jText").addEventListener("blur", saveJournal);
+function saveJournal(){
+  clearTimeout(jTimer);
+  const s = state.day, txt = $("jText").value;
+  const cur = db.journal[s] || {};
+  if((cur.text||"") === txt) { return; }
+  cur.text = txt; cur.updated = Date.now();
+  if(!txt.trim() && !cur.mood) delete db.journal[s]; else db.journal[s] = cur;
+  const changed = syncJournalReminders(s);
+  save();
+  $("jSaved").textContent = "Saved";
+  if(changed && state.view==="day" && state.day===s) renderDayAppts();
+}
+function moveDay(n){ saveJournal(); state.day = iso(addDays(parse(state.day), n)); show("day"); }
+
+/* ---------- agenda ---------- */
+function renderAgenda(){
+  const n = +$("agRange").value, box = $("agList"); box.innerHTML = "";
+  let d = parse(todayIso()), any = false;
+  for(let i=0;i<n;i++, d=addDays(d,1)){
+    const s = iso(d), list = apptsOn(s); if(!list.length) continue; any = true;
+    const div = document.createElement("div"); div.className = "agday";
+    div.innerHTML = '<h4>'+(i===0?"Today · ":i===1?"Tomorrow · ":"")+nice(s)+'</h4><ul class="alist"></ul>';
+    div.querySelector("h4").onclick = ()=>openDay(s);
+    const ul = div.querySelector("ul");
+    list.forEach(a=>{
+      const li = document.createElement("li"); if(isDone(a,s)) li.className="done";
+      li.innerHTML = '<span class="t">'+(a.time?fmtTime(a.time):"All day")+'</span><span class="what"><b>'+esc(a.title)+'</b>'+(a.where?'<small>📍 '+esc(a.where)+'</small>':"")+'</span>';
+      li.onclick = ()=>openDay(s);
+      ul.appendChild(li);
+    });
+    box.appendChild(div);
+  }
+  if(!any) box.innerHTML = '<p class="muted">Nothing scheduled.</p>';
+}
+
+/* ---------- journal list ---------- */
+function renderJournal(){
+  const q = $("jSearch").value.trim().toLowerCase(), box = $("jList");
+  const keys = Object.keys(db.journal).filter(k=>hasJournal(k)||db.journal[k].mood).sort().reverse();
+  box.innerHTML = "";
+  const hits = keys.filter(k=>!q || (db.journal[k].text||"").toLowerCase().includes(q) || nice(k).toLowerCase().includes(q));
+  if(!hits.length){ box.innerHTML = '<p class="muted">'+(keys.length?"No entries match.":"No journal entries yet. Open a day and start writing.")+'</p>'; return; }
+  hits.forEach(k=>{
+    const j = db.journal[k], div = document.createElement("div"); div.className = "jentry";
+    div.innerHTML = '<h4>'+nice(k)+(j.mood?' · '+j.mood:"")+'</h4><p></p>';
+    div.querySelector("p").textContent = j.text || "";
+    div.querySelector("h4").onclick = ()=>openDay(k);
+    box.appendChild(div);
+  });
+}
+
+/* ---------- perpetual calendar ---------- */
+function renderYear(){
+  let y = Math.min(9999, Math.max(1, state.year|0)); state.year = y;
+  $("yInput").value = y;
+  const jan1 = DOWL[mk(y,0,1).getDay()];
+  $("yInfo").textContent = (isLeap(y)?"Leap year · 366 days":"365 days")+" · starts on "+jan1;
+  const g = $("yearGrid"); g.innerHTML = ""; const t = todayIso(); const hol = holidays(y);
+  for(let m=0;m<12;m++){
+    const box = document.createElement("div"); box.className = "mini";
+    let h = '<h4>'+MONTHS[m]+'</h4><table><tr>'+DOW.map(d=>'<th>'+d[0]+'</th>').join("")+'</tr><tr>';
+    const first = mk(y,m,1).getDay(), n = dim(y,m);
+    for(let i=0;i<first;i++) h += '<td></td>';
+    for(let d=1; d<=n; d++){
+      const s = pad(y,4)+"-"+pad(m+1)+"-"+pad(d);
+      const cls = [];
+      if(s===t) cls.push("today");
+      if(hol[pad(m+1)+"-"+pad(d)]) cls.push("holi");
+      if(hasJournal(s) || db.appts.some(a=>a.date===s)) cls.push("has");
+      h += '<td data-d="'+s+'" class="'+cls.join(" ")+'" title="'+esc(hol[pad(m+1)+"-"+pad(d)]||"")+'">'+d+'</td>';
+      if((first+d)%7===0 && d<n) h += '</tr><tr>';
+    }
+    h += '</tr></table>';
+    box.innerHTML = h;
+    box.querySelector("h4").onclick = ()=>{ state.ym=[y,m]; show("month"); };
+    box.querySelectorAll("td[data-d]").forEach(td=>td.onclick=()=>openDay(td.dataset.d));
+    g.appendChild(box);
+  }
+}
+function finder(){
+  const m = +$("fMonth").value, d = +$("fDay").value, y = +$("fYear").value, out = $("findOut");
+  if(!d || !y){ out.textContent = ""; return; }
+  if(y<1 || y>9999 || d<1 || d>dim(y,m)){ out.textContent = "Not a real date"; return; }
+  const dt = mk(y,m,d), today = parse(todayIso());
+  const diff = Math.round((dt-today)/864e5);
+  const rel = diff===0?"today":diff>0?"in "+diff.toLocaleString()+" days":Math.abs(diff).toLocaleString()+" days ago";
+  out.textContent = MONTHS[m]+" "+d+", "+y+" "+(diff<0?"was":diff===0?"is":"will be")+" a "+DOWL[dt.getDay()]+" ("+rel+")";
+}
+
+/* ---------- appointment dialog ---------- */
+let editing = null;
+const ORD = ["","1st","2nd","3rd","4th","last"];
+function repeatText(a){
+  if(!a.repeat || a.repeat==="none") return "";
+  const d = parse(a.date), n = Math.ceil(d.getDate()/7);
+  const t = {daily:"Every day", weekdays:"Every weekday", weekly:"Every "+DOWL[d.getDay()], "2weeks":"Every other "+DOWL[d.getDay()],
+    monthly:"Every month on the "+d.getDate()+ord(d.getDate()), monthlyDow:"Every month on the "+ORD[n]+" "+DOWL[d.getDay()],
+    yearly:"Every year on "+MONTHS[d.getMonth()]+" "+d.getDate()}[a.repeat] || "";
+  return t + (a.until ? ", until "+MONTHS[parse(a.until).getMonth()].slice(0,3)+" "+parse(a.until).getDate()+", "+parse(a.until).getFullYear() : ", forever");
+}
+function ord(n){ return (n%100>=11&&n%100<=13)?"th":["th","st","nd","rd"][n%10]||"th"; }
+function refreshRepeat(){
+  const v = $("apDate").value; if(v){
+    const d = parse(v), n = Math.ceil(d.getDate()/7), opt = $("apRepeat").options;
+    for(const o of opt){
+      if(o.value==="weekly") o.textContent = "Every week on "+DOWL[d.getDay()];
+      if(o.value==="2weeks") o.textContent = "Every 2 weeks on "+DOWL[d.getDay()];
+      if(o.value==="monthly") o.textContent = "Every month on the "+d.getDate()+ord(d.getDate());
+      if(o.value==="monthlyDow") o.textContent = "Every month on the "+ORD[n]+" "+DOWL[d.getDay()];
+      if(o.value==="yearly") o.textContent = "Every year on "+MONTHS[d.getMonth()]+" "+d.getDate();
+    }
+  }
+  const rep = $("apRepeat").value!=="none";
+  $("apEndsRow").classList.toggle("hidden", !rep);
+  const until = document.querySelector("input[name=apEnds][value=until]").checked;
+  $("apUntil").disabled = !until;
+}
+function setEnds(until){
+  document.querySelector("input[name=apEnds][value="+(until?"until":"never")+"]").checked = true;
+  $("apUntil").value = until || "";
+  refreshRepeat();
+}
+["apDate","apRepeat"].forEach(id=>$(id).addEventListener("change", refreshRepeat));
+document.querySelectorAll("input[name=apEnds]").forEach(r=>r.addEventListener("change", ()=>{
+  refreshRepeat();
+  if(r.value==="until" && r.checked && !$("apUntil").value){ const d = parse($("apDate").value||state.day); $("apUntil").value = iso(mk(d.getFullYear(), d.getMonth()+3, d.getDate())); }
+}));
+function newAppt(s){
+  editing = null;
+  $("apHead").textContent = "New appointment";
+  $("apTitle").value = ""; $("apDate").value = s || state.day; $("apTime").value = ""; $("apEnd").value = "";
+  $("apWhere").value = ""; $("apNotes").value = ""; $("apRepeat").value = "none"; $("apRemind").value = ""; setEnds("");
+  $("apDel").classList.add("hidden");
+  $("apDlg").showModal(); $("apTitle").focus();
+}
+let editingDay = null;
+function editAppt(a, s){
+  editing = a; editingDay = s;
+  $("apHead").textContent = "Edit appointment";
+  $("apTitle").value = a.title; $("apDate").value = a.date; $("apTime").value = a.time||""; $("apEnd").value = a.end||"";
+  $("apWhere").value = a.where||""; $("apNotes").value = a.notes||""; $("apRepeat").value = a.repeat||"none"; setEnds(a.until||""); $("apRemind").value = a.remind==null?"":String(a.remind);
+  $("apDel").classList.remove("hidden");
+  $("apDlg").showModal();
+}
+$("apForm").addEventListener("submit", e=>{
+  const a = editing || {id: Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
+  a.title = $("apTitle").value.trim() || "Appointment";
+  a.date = $("apDate").value || state.day;
+  a.time = $("apTime").value; a.end = $("apEnd").value;
+  a.where = $("apWhere").value.trim(); a.notes = $("apNotes").value.trim();
+  a.remind = $("apRemind").value==="" ? null : +$("apRemind").value;
+  a.repeat = $("apRepeat").value; a.until = ($("apRepeat").value==="none" || !document.querySelector("input[name=apEnds][value=until]").checked) ? "" : $("apUntil").value;
+  if(a.until && a.until < a.date) a.until = a.date;
+  if(!editing) db.appts.push(a);
+  save(); render();
+});
+$("apCancel").onclick = ()=>$("apDlg").close();
+$("apDel").onclick = ()=>{
+  if(!editing) return;
+  const rep = editing.repeat && editing.repeat!=="none";
+  if(rep && editingDay){
+    const only = confirm("This appointment repeats.\n\nOK = delete only "+nice(editingDay)+"\nCancel = choose to delete all");
+    if(only){ editing.skip = (editing.skip||[]).concat(editingDay); save(); $("apDlg").close(); render(); return; }
+    if(!confirm("Delete EVERY time this appointment repeats?")) return;
+  } else if(!confirm("Delete this appointment?")) return;
+  if(editing.from) db.ignored[editing.from+"|"+editing.line] = 1;
+  db.appts = db.appts.filter(x=>x!==editing); save(); $("apDlg").close(); render();
+};
+
+/* ---------- backup ---------- */
+$("stLead").value = String(db.settings.lead);
+$("stLead").onchange = e=>{ db.settings.lead = +e.target.value; save(); };
+function notifyState(){
+  if(!("Notification" in window)) return "This browser can't show pop-up alerts here. On-screen alerts still work while it's open.";
+  if(Notification.permission==="granted") return "Pop-up alerts are on.";
+  if(Notification.permission==="denied") return "Pop-up alerts are blocked. Allow notifications for this page in the browser's site settings.";
+  return "Pop-up alerts are off.";
+}
+$("stNotify").onclick = async ()=>{
+  if("Notification" in window){ try{ await Notification.requestPermission(); }catch(e){} }
+  db.settings.notify = true; save(); $("stMsg").textContent = notifyState();
+};
+$("stTest").onclick = ()=>{ $("bkDlg").close(); alertNow("Test reminder", "This is how a reminder looks.", "test"); };
+$("menuBtn").onclick = ()=>{ $("stMsg").textContent = notifyState(); $("bkMsg").textContent = db.saved ? "Last change: "+new Date(db.saved).toLocaleString() : ""; $("bkDlg").showModal(); };
+$("bkClose").onclick = ()=>$("bkDlg").close();
+$("bkPrint").onclick = ()=>{ $("bkDlg").close(); setTimeout(()=>window.print(), 200); };
+$("bkSave").onclick = ()=>{
+  saveJournal();
+  const blob = new Blob([JSON.stringify(db,null,1)], {type:"application/json"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = "calendar-backup-"+todayIso()+".json"; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  $("bkMsg").textContent = "Backup saved to your Downloads.";
+};
+$("bkLoad").onclick = ()=>$("bkFile").click();
+$("bkFile").onchange = e=>{
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const d = JSON.parse(r.result);
+      if(!d.appts || !d.journal) throw 0;
+      const merge = confirm("OK = add this backup to what is already here (keeps both).\nCancel = replace everything here with the backup.");
+      if(merge){
+        const ids = new Set(db.appts.map(a=>a.id));
+        d.appts.forEach(a=>{ if(!ids.has(a.id)) db.appts.push(a); else { const i = db.appts.findIndex(x=>x.id===a.id); db.appts[i]=a; } });
+        Object.keys(d.journal).forEach(k=>{ const mine = db.journal[k], theirs = d.journal[k];
+          if(!mine || (theirs.updated||0) > (mine.updated||0)) db.journal[k] = theirs; });
+        Object.assign(db.done, d.done||{});
+      } else { db = {appts:d.appts, journal:d.journal, done:d.done||{}, ignored:d.ignored||{}, fired:d.fired||{}, settings:d.settings||db.settings}; }
+      save(); render(); $("bkMsg").textContent = "Backup loaded.";
+    }catch(err){ $("bkMsg").textContent = "That file is not a calendar backup."; }
+    e.target.value = "";
+  };
+  r.readAsText(f);
+};
+
+/* ---------- reminder alerts ---------- */
+function leadOf(a){ return a.remind==null ? db.settings.lead : a.remind; }
+function startOf(a, s){
+  const d = parse(s);
+  if(a.time){ const [h,m] = a.time.split(":").map(Number); d.setHours(h,m); } else d.setHours(8,0); // all-day: 8 AM
+  return d;
+}
+let audio = null;
+function beep(){
+  try{
+    audio = audio || new (window.AudioContext||window.webkitAudioContext)();
+    [0,0.25].forEach(t=>{ const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(audio.destination);
+      o.start(audio.currentTime+t); o.stop(audio.currentTime+t+0.15); });
+  }catch(e){}
+}
+function toast(title, body, onOpen){
+  const t = document.createElement("div"); t.className = "toast";
+  t.innerHTML = '<div style="flex:1"><b></b><span></span></div>'+(onOpen?'<button>Open</button>':'')+'<button>✕</button>';
+  t.querySelector("b").textContent = title; t.querySelector("span").textContent = body;
+  const bs = t.querySelectorAll("button");
+  if(onOpen) bs[0].onclick = ()=>{ onOpen(); t.remove(); };
+  bs[bs.length-1].onclick = ()=>t.remove();
+  $("toasts").appendChild(t);
+}
+async function alertNow(title, body, tag, s){
+  const open = s ? ()=>openDay(s) : null;
+  toast("🔔 "+title, body, open); beep();
+  if(!("Notification" in window) || Notification.permission!=="granted") return;
+  try{
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if(reg){ await reg.showNotification(title, {body, tag, renotify:true, requireInteraction:true, icon:"icon.svg", data:{day:s}}); return; }
+  }catch(e){}
+  try{ const n = new Notification(title, {body, tag, requireInteraction:true}); n.onclick = ()=>{ window.focus(); if(open) open(); }; }catch(e){}
+}
+function checkReminders(first){
+  const now = new Date(), missed = [];
+  for(let i=-1;i<=2;i++){
+    const s = iso(addDays(parse(todayIso()), i));
+    apptsOn(s).forEach(a=>{
+      const lead = leadOf(a); if(lead<0 || isDone(a,s)) return;
+      const k = a.id+"|"+s; if(db.fired[k]) return;
+      const st = startOf(a,s), at = new Date(st - lead*60000);
+      if(at > now) return;
+      db.fired[k] = Date.now();
+      const body = (a.time ? fmtTime(a.time) : "All day")+" · "+nice(s,"noyear")+(a.where?" · "+a.where:"");
+      if(now - st > 30*60000) missed.push(a.title+" ("+body+")");
+      else alertNow(a.title, body, k, s);
+    });
+  }
+  // forget alerts older than 60 days
+  const old = Date.now()-60*864e5; Object.keys(db.fired).forEach(k=>{ if(db.fired[k]<old) delete db.fired[k]; });
+  if(missed.length){ toast("Missed while the calendar was closed", missed.join("\n")); }
+  save();
+}
+setInterval(checkReminders, 20000);
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) checkReminders(); });
+if("serviceWorker" in navigator && location.protocol==="https:"){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+  navigator.serviceWorker.addEventListener("message", e=>{ if(e.data && e.data.day) openDay(e.data.day); });
+}
+
+/* ---------- misc ---------- */
+function esc(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{ saveJournal(); show(b.dataset.view); });
+$("todayBtn").onclick = ()=>{ saveJournal(); const t=new Date(); state.ym=[t.getFullYear(),t.getMonth()]; state.day=todayIso(); state.year=t.getFullYear(); render(); };
+$("mPrev").onclick = ()=>moveMonth(-1); $("mNext").onclick = ()=>moveMonth(1);
+$("mAdd").onclick = ()=>newAppt(state.day);
+$("dPrev").onclick = ()=>moveDay(-1); $("dNext").onclick = ()=>moveDay(1);
+$("dPick").onchange = e=>{ if(e.target.value){ saveJournal(); state.day = e.target.value; show("day"); } };
+$("dAdd").onclick = ()=>newAppt(state.day);
+$("agRange").onchange = renderAgenda;
+$("jSearch").oninput = renderJournal;
+$("jToday").onclick = ()=>openDay(todayIso());
+$("yPrev").onclick = ()=>{ state.year--; show("year"); };
+$("yNext").onclick = ()=>{ state.year++; show("year"); };
+$("yInput").onchange = e=>{ state.year = +e.target.value || new Date().getFullYear(); show("year"); };
+MONTHS.forEach((m,i)=>{ const o=document.createElement("option"); o.value=i; o.textContent=m; $("fMonth").appendChild(o); });
+$("fMonth").value = new Date().getMonth(); $("fYear").value = new Date().getFullYear(); $("fDay").value = new Date().getDate();
+["fMonth","fDay","fYear"].forEach(id=>$(id).addEventListener("input", finder));
+finder();
+window.addEventListener("beforeunload", saveJournal);
+document.addEventListener("visibilitychange", ()=>{ if(document.hidden) saveJournal(); });
+document.addEventListener("keydown", e=>{
+  if(e.target.matches("input,textarea,select") || document.querySelector("dialog[open]")) return;
+  if(e.key==="ArrowLeft"){ if(state.view==="month") moveMonth(-1); else if(state.view==="day") moveDay(-1); else if(state.view==="year"){state.year--;show("year");} }
+  if(e.key==="ArrowRight"){ if(state.view==="month") moveMonth(1); else if(state.view==="day") moveDay(1); else if(state.view==="year"){state.year++;show("year");} }
+});
+show(state.view);
+checkReminders(true);
+})();
+</script>
+</body>
+</html>
