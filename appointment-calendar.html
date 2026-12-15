@@ -134,12 +134,19 @@
   .dlg{padding:16px}
   .dlg h3{margin:0 0 10px}
   .row{display:flex;gap:8px;margin-bottom:8px}
-  .row>label{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13px;color:var(--muted)}
+  .row>label,.row>.lbl{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13px;color:var(--muted)}
   .row select{width:100%}
   .row input,.row select,.row textarea{border:1px solid var(--line);border-radius:8px;padding:7px 8px;background:var(--field);color:var(--ink);font-size:16px}
   .row textarea{min-height:70px}
   .ends>span{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:var(--ink);font-size:16px;margin-top:4px}
   .ends>span label{display:flex;align-items:center;gap:4px;cursor:pointer}
+  .remed{display:flex;flex-direction:column;gap:6px;margin-top:4px;color:var(--ink);font-size:15px}
+  .remed .rem{display:flex;align-items:center;gap:8px;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+  .remed .rem span{flex:1}
+  .remed .rem button{border:none;background:none;color:var(--muted);cursor:pointer;font-size:16px}
+  .remed .addrow,.remed .custom{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .remed select,.remed input{border:1px solid var(--line);border-radius:8px;padding:5px 6px;background:var(--field);color:var(--ink);font-size:15px}
+  .remed input[type=number]{width:70px}
   .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
 
   input[type=search]{border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:200px;background:var(--field)}
@@ -305,16 +312,7 @@
       <label>End<input type="time" id="apEnd"></label>
     </div>
     <div class="row"><label>Where<input id="apWhere" placeholder="Place or address"></label></div>
-    <div class="row"><label>Remind me<select id="apRemind">
-        <option value="">Use my usual setting</option>
-        <option value="0">At the start time</option>
-        <option value="10">10 minutes before</option>
-        <option value="30">30 minutes before</option>
-        <option value="60">1 hour before</option>
-        <option value="120">2 hours before</option>
-        <option value="1440">1 day before</option>
-        <option value="-1">No reminder</option>
-      </select></label></div>
+    <div class="row"><div class="lbl">Reminders<span class="remed" id="apRems"></span></div></div>
     <div class="row"><label>Notes<textarea id="apNotes" placeholder="Bring list of medicines, questions to ask…"></textarea></label></div>
     <div class="acts">
       <button type="button" class="btn danger" id="apDel">Delete</button>
@@ -343,19 +341,11 @@
     </div>
     <p class="muted" id="gMsg" style="font-size:14px;margin:6px 0 14px"></p>
     <h3>Reminders</h3>
-    <div class="row">
-      <label>Usually remind me<select id="stLead">
-        <option value="0">At the start time</option>
-        <option value="10">10 minutes before</option>
-        <option value="30">30 minutes before</option>
-        <option value="60">1 hour before</option>
-        <option value="120">2 hours before</option>
-        <option value="1440">1 day before</option>
-      </select></label>
-    </div>
+    <div class="row"><div class="lbl">My usual reminders for timed appointments<span class="remed" id="stRems"></span></div></div>
+    <div class="row"><div class="lbl">My usual reminders for all-day items<span class="remed" id="stDayRems"></span></div></div>
     <div class="acts" style="justify-content:flex-start;margin-top:0"><button class="btn" id="stNotify">Turn on pop-up alerts</button><button class="btn" id="stTest">Test</button></div>
     <p class="muted" id="stMsg" style="font-size:14px;margin:6px 0 0"></p>
-    <p class="muted" style="font-size:13px;margin:6px 0 14px">Alerts pop up while this calendar is open (a tab or the installed app can be in the background). If it is fully closed, alerts can't go off, so you'll see missed ones next time you open it. For alerts you can count on, tap <b>+ Add to Google Calendar</b> on an appointment.</p>
+    <p class="muted" style="font-size:13px;margin:6px 0 14px">Alerts pop up while this calendar is open (a tab or the installed app can be in the background). If it is fully closed, alerts can't go off, so you'll see missed ones next time you open it. For alerts you can count on, connect Google Calendar above. Email reminders only come from Google.</p>
     <h3>Backup &amp; move to another device</h3>
     <p class="muted" style="margin-top:0">Your appointments and journal are saved in this browser only. To move them between your PC and phone, save a backup file on one and open it on the other (Google Drive works well for this).</p>
     <div class="acts" style="justify-content:flex-start;flex-wrap:wrap">
@@ -391,6 +381,19 @@ if(!db.done) db.done = {};
 if(!db.ignored) db.ignored = {};
 if(!db.fired) db.fired = {};
 if(!db.settings) db.settings = {lead:30, notify:false};
+// v0.4: several reminders each. A reminder is {m: minutes before the start, how: "popup"|"email"}.
+// For all-day items the start is midnight (like Google), so 900 = 9 AM the day before.
+if(!db.settings.rems){
+  const L = db.settings.lead==null ? 30 : db.settings.lead;
+  db.settings.rems = [{m:L, how:"popup"}];
+  db.settings.dayRems = [{m:900, how:"popup"}];
+  db.appts.forEach(a=>{
+    if(a.remind==null) return;
+    a.reminds = a.remind < 0 ? [] : [{m: a.time ? a.remind : 900, how:"popup"}];
+    delete a.remind;
+  });
+  Object.keys(db.fired).forEach(k=>{ if(k.split("|").length===2) db.fired[k+"|all"] = db.fired[k]; });
+}
 
 /* ---------- date helpers (work for years 1-9999) ---------- */
 function mk(y,m,d){ const t = new Date(2000,0,1); t.setFullYear(y,m,d); t.setHours(0,0,0,0); return t; }
@@ -683,7 +686,7 @@ function renderDayAppts(){
     li.innerHTML = '<input type="checkbox" title="Mark done" '+(isDone(a,s)?"checked":"")+'>'+
       '<span class="t">'+(a.time?fmtTime(a.time):"All day")+(a.end?'<br><small class="muted">to '+fmtTime(a.end)+'</small>':"")+'</span>'+
       '<span class="what"><b>'+esc(a.title)+'</b>'+(a.from?'<span class="jtag">from journal '+esc(nice(a.from,"noyear").replace(/^\w+, /,""))+'</span>':"")+
-      (repeatText(a)?'<small>🔁 '+esc(repeatText(a))+'</small>':"")+(a.where?'<small>📍 '+esc(a.where)+'</small>':"")+(a.notes?'<small style="white-space:pre-wrap">'+esc(a.notes)+'</small>':"")+
+      (repeatText(a)?'<small>🔁 '+esc(repeatText(a))+'</small>':"")+(remsOf(a).length?'<small>'+esc(remsOf(a).map(r=>remText(r,!a.time)).join(" · "))+'</small>':"")+(a.where?'<small>📍 '+esc(a.where)+'</small>':"")+(a.notes?'<small style="white-space:pre-wrap">'+esc(a.notes)+'</small>':"")+
       '<small><a target="_blank" rel="noopener" href="'+gcalUrl(a)+'">+ Add to Google Calendar</a></small></span>'+
       '<button class="btn small">Edit</button>';
     li.querySelector("input").onchange = e=>{ const k=a.id+"|"+s; if(e.target.checked) db.done[k]=1; else delete db.done[k]; save(); renderDayAppts(); };
@@ -853,7 +856,7 @@ function newAppt(s){
   editing = null;
   $("apHead").textContent = "New appointment";
   $("apTitle").value = ""; $("apDate").value = s || state.day; $("apTime").value = ""; $("apEnd").value = "";
-  $("apWhere").value = ""; $("apNotes").value = ""; $("apRepeat").value = "none"; $("apRemind").value = ""; setEnds("");
+  $("apWhere").value = ""; $("apNotes").value = ""; $("apRepeat").value = "none"; setEnds(""); dlgRems = null; drawDlgRems();
   $("apDel").classList.add("hidden");
   $("apDlg").showModal(); $("apTitle").focus();
 }
@@ -862,7 +865,7 @@ function editAppt(a, s){
   editing = a; editingDay = s;
   $("apHead").textContent = "Edit appointment";
   $("apTitle").value = a.title; $("apDate").value = a.date; $("apTime").value = a.time||""; $("apEnd").value = a.end||"";
-  $("apWhere").value = a.where||""; $("apNotes").value = a.notes||""; $("apRepeat").value = a.repeat||"none"; setEnds(a.until||""); $("apRemind").value = a.remind==null?"":String(a.remind);
+  $("apWhere").value = a.where||""; $("apNotes").value = a.notes||""; $("apRepeat").value = a.repeat||"none"; setEnds(a.until||""); dlgRems = a.reminds ? a.reminds.map(r=>Object.assign({},r)) : null; drawDlgRems();
   $("apDel").classList.remove("hidden");
   $("apDlg").showModal();
 }
@@ -872,7 +875,9 @@ $("apForm").addEventListener("submit", e=>{
   a.date = $("apDate").value || state.day;
   a.time = $("apTime").value; a.end = $("apEnd").value;
   a.where = $("apWhere").value.trim(); a.notes = $("apNotes").value.trim();
-  a.remind = $("apRemind").value==="" ? null : +$("apRemind").value;
+  // keep "my usual" (null) unless they were changed, so a later change in Settings still applies
+  const allDay = !a.time;
+  a.reminds = dlgRems && JSON.stringify(dlgRems) !== JSON.stringify(defRems(allDay)) ? dlgRems : null;
   a.repeat = $("apRepeat").value; a.until = ($("apRepeat").value==="none" || !document.querySelector("input[name=apEnds][value=until]").checked) ? "" : $("apUntil").value;
   if(a.until && a.until < a.date) a.until = a.date;
   if(!editing) db.appts.push(a);
@@ -892,10 +897,11 @@ $("apDel").onclick = ()=>{
 };
 
 /* ---------- backup ---------- */
-$("stLead").value = String(db.settings.lead);
+remEditor($("stRems"), ()=>db.settings.rems, v=>{ db.settings.rems = v; save(); }, false);
+remEditor($("stDayRems"), ()=>db.settings.dayRems, v=>{ db.settings.dayRems = v; save(); }, true);
 try{ $("stTheme").value = localStorage.getItem("apptJournal.theme") || "auto"; }catch(e){}
 $("stTheme").onchange = e=>{ try{ localStorage.setItem("apptJournal.theme", e.target.value); }catch(x){} window.applyTheme(); };
-$("stLead").onchange = e=>{ db.settings.lead = +e.target.value; save(); };
+
 function notifyState(){
   if(!("Notification" in window)) return "This browser can't show pop-up alerts here. On-screen alerts still work while it's open.";
   if(Notification.permission==="granted") return "Pop-up alerts are on.";
@@ -944,12 +950,90 @@ $("bkFile").onchange = e=>{
 };
 
 /* ---------- reminder alerts ---------- */
-function leadOf(a){ return a.remind==null ? db.settings.lead : a.remind; }
+function defRems(allDay){ return (allDay ? db.settings.dayRems : db.settings.rems).map(r=>Object.assign({},r)); }
+function remsOf(a){ return a.reminds || defRems(!a.time); }
 function startOf(a, s){
   const d = parse(s);
-  if(a.time){ const [h,m] = a.time.split(":").map(Number); d.setHours(h,m); } else d.setHours(8,0); // all-day: 8 AM
+  if(a.time){ const [h,m] = a.time.split(":").map(Number); d.setHours(h,m); } // all-day: midnight, like Google
   return d;
 }
+var MAX_REMS = 5, MAX_MIN = 40320; // Google allows 5 reminders, up to 4 weeks before
+function plural(n, w){ return n+" "+w+(n===1?"":"s"); }
+function remText(r, allDay){
+  let t;
+  if(allDay){
+    const days = Math.max(1, Math.ceil(r.m/1440)), at = days*1440 - r.m;
+    t = (days===1 ? "The day before" : plural(days,"day")+" before")+" at "+fmtTime(pad(Math.floor(at/60))+":"+pad(at%60));
+  } else {
+    const m = r.m;
+    t = m===0 ? "At the start time" : m%10080===0 ? plural(m/10080,"week")+" before" : m%1440===0 ? plural(m/1440,"day")+" before"
+      : m%60===0 ? plural(m/60,"hour")+" before" : m>60 ? plural(Math.floor(m/60),"hour")+" "+plural(m%60,"minute")+" before" : plural(m,"minute")+" before";
+  }
+  return (r.how==="email" ? "✉ " : "🔔 ")+t+(r.how==="email" ? " (email from Google)" : "");
+}
+// list of reminders with ✕ to remove, a quick-pick and a Custom… form
+function remEditor(box, get, set, allDay){
+  const draw = ()=>{
+    const list = get() || [], ad = typeof allDay==="function" ? allDay() : allDay;
+    box.innerHTML = "";
+    if(!list.length){ const e = document.createElement("div"); e.className = "muted"; e.style.fontSize = "14px"; e.textContent = "No reminders"; box.appendChild(e); }
+    list.forEach((r,i)=>{
+      const row = document.createElement("div"); row.className = "rem";
+      row.innerHTML = '<span></span><button type="button" title="Remove">✕</button>';
+      row.querySelector("span").textContent = remText(r, ad);
+      row.querySelector("button").onclick = ()=>{ const l = list.slice(); l.splice(i,1); set(l); draw(); };
+      box.appendChild(row);
+    });
+    if(list.length >= MAX_REMS){ const e = document.createElement("div"); e.className = "muted"; e.style.fontSize = "13px"; e.textContent = "5 is the most (Google's limit)."; box.appendChild(e); return; }
+    const add = document.createElement("div"); add.className = "addrow";
+    const presets = ad ? [[900,"The day before at 9:00 AM"],[1440-480+1440,"2 days before at 8:00 AM"],[7*1440-540,"1 week before at 9:00 AM"]]
+                       : [[0,"At the start time"],[5,"5 minutes before"],[10,"10 minutes before"],[15,"15 minutes before"],[30,"30 minutes before"],[60,"1 hour before"],[120,"2 hours before"],[1440,"1 day before"],[2880,"2 days before"],[10080,"1 week before"]];
+    add.innerHTML = '<select><option value="">+ Add a reminder…</option>'+presets.map(p=>'<option value="'+p[0]+'">'+p[1]+'</option>').join("")+'<option value="custom">Custom…</option></select>';
+    const sel = add.querySelector("select");
+    sel.onchange = ()=>{
+      if(sel.value==="custom"){ custom(); return; }
+      if(sel.value==="") return;
+      const l = list.slice(); const m = +sel.value;
+      if(!l.some(r=>r.m===m && r.how==="popup")) l.push({m, how:"popup"});
+      l.sort((x,y)=>x.m-y.m); set(l); draw();
+    };
+    box.appendChild(add);
+    function custom(){
+      add.remove();
+      const c = document.createElement("div"); c.className = "custom";
+      c.innerHTML = ad
+        ? '<input type="number" min="1" max="28" value="1"> <span>day(s) before at</span> <input type="time" value="09:00" style="width:auto">'
+        : '<input type="number" min="0" value="45"> <select><option value="1">minutes</option><option value="60">hours</option><option value="1440">days</option><option value="10080">weeks</option></select> <span>before</span>';
+      c.innerHTML += ' <select class="how"><option value="popup">as a notification</option><option value="email">as an email (Google)</option></select>'+
+        ' <button type="button" class="btn small primary">Add</button> <button type="button" class="btn small">Cancel</button>';
+      const [ok, cancel] = c.querySelectorAll("button");
+      c.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); ok.click(); } });
+      cancel.onclick = draw;
+      ok.onclick = ()=>{
+        let m;
+        if(ad){ const days = Math.max(1, +c.querySelector("input[type=number]").value||1); const [h,mi] = (c.querySelector("input[type=time]").value||"09:00").split(":").map(Number); m = days*1440 - (h*60+mi); }
+        else { m = Math.max(0, Math.round((+c.querySelector("input").value||0) * +c.querySelector("select").value)); }
+        if(m > MAX_MIN){ alertBox(c, "Google allows up to 4 weeks before."); return; }
+        const how = c.querySelector(".how").value;
+        const l = list.slice(); if(!l.some(r=>r.m===m && r.how===how)) l.push({m, how});
+        l.sort((x,y)=>x.m-y.m); set(l); draw();
+      };
+      box.appendChild(c);
+    }
+  };
+  box._draw = draw; draw();
+}
+function alertBox(c, msg){ let e = c.querySelector(".err"); if(!e){ e = document.createElement("div"); e.className = "err"; e.style.cssText = "color:var(--warn);font-size:13px;width:100%"; c.appendChild(e); } e.textContent = msg; }
+var dlgRems = null;
+function drawDlgRems(){
+  const allDay = ()=>!$("apTime").value;
+  remEditor($("apRems"), ()=>dlgRems || defRems(allDay()), v=>{ dlgRems = v; }, allDay);
+}
+$("apTime").addEventListener("change", ()=>{
+  // switching between timed and all-day: usual reminders follow; custom ones are kept as they are
+  if(!dlgRems || JSON.stringify(dlgRems)===JSON.stringify(defRems(!$("apTime").value)) ) dlgRems = null;
+  drawDlgRems();
+});
 let audio = null;
 function beep(){
   try{
@@ -980,18 +1064,23 @@ async function alertNow(title, body, tag, s){
 }
 function checkReminders(first){
   const now = new Date(), missed = [];
-  for(let i=-1;i<=2;i++){
+  const seen = new Set();
+  for(let i=-1;i<=29;i++){ // reminders can be up to 4 weeks ahead
     const s = iso(addDays(parse(todayIso()), i));
     apptsOn(s).forEach(a=>{
-      const lead = leadOf(a); if(lead<0 || isDone(a,s)) return;
-      const k = a.id+"|"+s; if(db.fired[k]) return;
-      const st = startOf(a,s), at = new Date(st - lead*60000);
-      if(at > now) return;
-      db.fired[k] = Date.now();
-      const body = (a.time ? fmtTime(a.time) : "All day")+" · "+nice(s,"noyear")+(a.where?" · "+a.where:"");
-      if(GS.covers(a)) return; // Google Calendar sends this one
-      if(now - st > 30*60000) missed.push(a.title+" ("+body+")");
-      else alertNow(a.title, body, k, s);
+      if(isDone(a,s)) return;
+      const st = startOf(a,s);
+      remsOf(a).forEach(r=>{
+        if(r.how==="email") return; // Google sends those
+        const k = a.id+"|"+s+"|"+r.m; if(db.fired[k] || db.fired[a.id+"|"+s+"|all"]) return;
+        const at = new Date(st - r.m*60000);
+        if(at > now) return;
+        db.fired[k] = Date.now();
+        if(GS.covers(a)) return; // Google Calendar sends this one
+        const body = (a.time ? fmtTime(a.time) : "All day")+" · "+nice(s,"noyear")+(a.where?" · "+a.where:"");
+        if(now - at > 30*60000){ if(!seen.has(a.id+s)){ seen.add(a.id+s); missed.push(a.title+" ("+body+")"); } }
+        else alertNow(a.title, body, k, s);
+      });
     });
   }
   // forget alerts older than 60 days
@@ -1070,9 +1159,8 @@ var GS = (function(){
       if(a.skip && a.skip.length) e.recurrence.push(a.time ? "EXDATE;TZID="+TZ+":"+a.skip.map(d=>d.replace(/-/g,"")+"T"+a.time.replace(":","")+"00").join(",")
                                                           : "EXDATE;VALUE=DATE:"+a.skip.map(d=>d.replace(/-/g,"")).join(","));
     }
-    const lead = leadOf(a);
     // all-day items: Google counts back from midnight, so 900 minutes = 9 AM the day before
-    e.reminders = { useDefault:false, overrides: lead < 0 ? [] : [{method:"popup", minutes: a.time ? lead : 900}] };
+    e.reminders = { useDefault:false, overrides: remsOf(a).slice(0, MAX_REMS).map(r=>({method: r.how==="email" ? "email" : "popup", minutes: Math.min(Math.max(0, r.m), MAX_MIN)})) };
     return e;
   }
   const sigOf = a => JSON.stringify(eventOf(a));
