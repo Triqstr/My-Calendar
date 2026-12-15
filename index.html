@@ -7,6 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
+<meta name="app-version" content="0.5">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -326,6 +327,7 @@
 <!-- Backup dialog -->
 <dialog id="bkDlg">
   <div class="dlg">
+    <p class="muted" style="font-size:13px;margin:0 0 8px">Version <b id="verNow"></b> · <a href="#" id="verCheck" style="color:var(--link)">Check for update</a> <span id="verMsg"></span></p>
     <h3>Look</h3>
     <div class="row"><label>Colors<select id="stTheme">
       <option value="auto">Match my device</option>
@@ -1091,7 +1093,7 @@ function checkReminders(first){
 setInterval(checkReminders, 20000);
 document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) checkReminders(); });
 if("serviceWorker" in navigator && location.protocol==="https:"){
-  navigator.serviceWorker.register("sw.js").catch(()=>{});
+  navigator.serviceWorker.register("sw.js", {updateViaCache:"none"}).catch(()=>{});
   navigator.serviceWorker.addEventListener("message", e=>{ if(e.data && e.data.day) openDay(e.data.day); });
 }
 
@@ -1225,6 +1227,32 @@ $("gOn").onclick = ()=>GS.start();
 $("gNow").onclick = ()=>GS.now();
 $("gOff").onclick = ()=>GS.stop();
 $("gPill").onclick = ()=>GS.now();
+
+/* ---------- updates ---------- */
+const VERSION = document.querySelector('meta[name=app-version]').content;
+$("verNow").textContent = VERSION;
+const vnum = v => v.split(".").map(Number).reduce((a,n)=>a*1000+n,0);
+async function checkUpdate(loud){
+  if(location.protocol!=="https:"){ if(loud) $("verMsg").textContent = "This is a downloaded copy. Get the newest at triqstr.github.io/My-Calendar."; return; }
+  try{
+    const r = await fetch("index.html?v="+Date.now(), {cache:"no-store"});
+    const m = (await r.text()).match(/name="app-version" content="([\d.]+)"/);
+    if(m && vnum(m[1]) > vnum(VERSION)){
+      if(loud) $("verMsg").textContent = "Version "+m[1]+" is out. Updating…";
+      toast("New version "+m[1]+" is ready", "Tap Open to update now.", updateNow);
+      if(loud) updateNow();
+    } else if(loud) $("verMsg").textContent = "You have the newest version.";
+  }catch(e){ if(loud) $("verMsg").textContent = "Couldn't check (are you online?)."; }
+}
+async function updateNow(){
+  saveJournal();
+  try{ const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if(reg) await reg.update(); }catch(e){}
+  try{ const ks = await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); }catch(e){}
+  location.replace(location.pathname + "?v=" + Date.now());
+}
+$("verCheck").onclick = e=>{ e.preventDefault(); $("verMsg").textContent = "Checking…"; checkUpdate(true); };
+setTimeout(()=>checkUpdate(false), 3000);
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) checkUpdate(false); });
 
 /* ---------- misc ---------- */
 function esc(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
