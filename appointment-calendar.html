@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.5">
+<meta name="app-version" content="0.6">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -144,6 +144,7 @@
   .remed{display:flex;flex-direction:column;gap:6px;margin-top:4px;color:var(--ink);font-size:15px}
   .remed .rem{display:flex;align-items:center;gap:8px;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
   .remed .rem span{flex:1}
+  .remed .rem select{width:auto;flex:none;padding:3px 4px}
   .remed .rem button{border:none;background:none;color:var(--muted);cursor:pointer;font-size:16px}
   .remed .addrow,.remed .custom{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .remed select,.remed input{border:1px solid var(--line);border-radius:8px;padding:5px 6px;background:var(--field);color:var(--ink);font-size:15px}
@@ -313,7 +314,7 @@
       <label>End<input type="time" id="apEnd"></label>
     </div>
     <div class="row"><label>Where<input id="apWhere" placeholder="Place or address"></label></div>
-    <div class="row"><div class="lbl">Reminders<span class="remed" id="apRems"></span></div></div>
+    <div class="row"><div class="lbl">Reminders <small class="muted" style="font-weight:normal">(pick 🔔 Notification or ✉ Email for each one)</small><span class="remed" id="apRems"></span></div></div>
     <div class="row"><label>Notes<textarea id="apNotes" placeholder="Bring list of medicines, questions to ask…"></textarea></label></div>
     <div class="acts">
       <button type="button" class="btn danger" id="apDel">Delete</button>
@@ -961,7 +962,7 @@ function startOf(a, s){
 }
 var MAX_REMS = 5, MAX_MIN = 40320; // Google allows 5 reminders, up to 4 weeks before
 function plural(n, w){ return n+" "+w+(n===1?"":"s"); }
-function remText(r, allDay){
+function remText(r, allDay, bare){
   let t;
   if(allDay){
     const days = Math.max(1, Math.ceil(r.m/1440)), at = days*1440 - r.m;
@@ -971,7 +972,8 @@ function remText(r, allDay){
     t = m===0 ? "At the start time" : m%10080===0 ? plural(m/10080,"week")+" before" : m%1440===0 ? plural(m/1440,"day")+" before"
       : m%60===0 ? plural(m/60,"hour")+" before" : m>60 ? plural(Math.floor(m/60),"hour")+" "+plural(m%60,"minute")+" before" : plural(m,"minute")+" before";
   }
-  return (r.how==="email" ? "✉ " : "🔔 ")+t+(r.how==="email" ? " (email from Google)" : "");
+  if(bare) return t;
+  return (r.how==="email" ? "✉ Email " : "🔔 ")+(r.how==="email" ? t.charAt(0).toLowerCase()+t.slice(1) : t);
 }
 // list of reminders with ✕ to remove, a quick-pick and a Custom… form
 function remEditor(box, get, set, allDay){
@@ -981,8 +983,10 @@ function remEditor(box, get, set, allDay){
     if(!list.length){ const e = document.createElement("div"); e.className = "muted"; e.style.fontSize = "14px"; e.textContent = "No reminders"; box.appendChild(e); }
     list.forEach((r,i)=>{
       const row = document.createElement("div"); row.className = "rem";
-      row.innerHTML = '<span></span><button type="button" title="Remove">✕</button>';
-      row.querySelector("span").textContent = remText(r, ad);
+      row.innerHTML = '<select class="how" title="How you get this reminder"><option value="popup">🔔 Notification</option><option value="email">✉ Email</option></select><span></span><button type="button" title="Remove">✕</button>';
+      row.querySelector("span").textContent = remText(r, ad, true);
+      const hs = row.querySelector("select"); hs.value = r.how==="email" ? "email" : "popup";
+      hs.onchange = ()=>{ const l = list.slice(); l[i] = {m:r.m, how:hs.value}; set(l.filter((x,j)=>!l.some((y,k)=>k<j && y.m===x.m && y.how===x.how))); draw(); };
       row.querySelector("button").onclick = ()=>{ const l = list.slice(); l.splice(i,1); set(l); draw(); };
       box.appendChild(row);
     });
@@ -1006,7 +1010,7 @@ function remEditor(box, get, set, allDay){
       c.innerHTML = ad
         ? '<input type="number" min="1" max="28" value="1"> <span>day(s) before at</span> <input type="time" value="09:00" style="width:auto">'
         : '<input type="number" min="0" value="45"> <select><option value="1">minutes</option><option value="60">hours</option><option value="1440">days</option><option value="10080">weeks</option></select> <span>before</span>';
-      c.innerHTML += ' <select class="how"><option value="popup">as a notification</option><option value="email">as an email (Google)</option></select>'+
+      c.innerHTML += ' <select class="how"><option value="popup">as a 🔔 notification</option><option value="email">as an ✉ email</option></select>'+
         ' <button type="button" class="btn small primary">Add</button> <button type="button" class="btn small">Cancel</button>';
       const [ok, cancel] = c.querySelectorAll("button");
       c.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); ok.click(); } });
