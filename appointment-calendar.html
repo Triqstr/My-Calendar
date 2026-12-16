@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8.1">
+<meta name="app-version" content="0.8.2">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -907,7 +907,10 @@ function editAppt(a, s){
   $("apDel").classList.remove("hidden");
   $("apDlg").showModal();
 }
+// a sync from the other device can swap in a fresh copy while this box is open: work on the current one
+function current(a){ if(!a) return a; const c = db.appts.find(x=>x.id===a.id); if(c) return c; db.appts.push(a); return a; }
 $("apForm").addEventListener("submit", e=>{
+  if(editing) editing = current(editing);
   const a = editing || {id: Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
   a.title = $("apTitle").value.trim() || "Appointment";
   a.date = $("apDate").value || state.day;
@@ -924,6 +927,7 @@ $("apForm").addEventListener("submit", e=>{
 $("apCancel").onclick = ()=>$("apDlg").close();
 $("apDel").onclick = ()=>{
   if(!editing) return;
+  editing = db.appts.find(x=>x.id===editing.id) || editing;
   const rep = editing.repeat && editing.repeat!=="none";
   if(rep && editingDay){
     const only = confirm("This appointment repeats.\n\nOK = delete only "+nice(editingDay)+"\nCancel = choose to delete all");
@@ -931,7 +935,7 @@ $("apDel").onclick = ()=>{
     if(!confirm("Delete EVERY time this appointment repeats?")) return;
   } else if(!confirm("Delete this appointment?")) return;
   if(editing.from) db.ignored[editing.from+"|"+editing.line] = 1;
-  db.appts = db.appts.filter(x=>x!==editing); save(); $("apDlg").close(); render();
+  db.appts = db.appts.filter(x=>x.id!==editing.id); save(); $("apDlg").close(); render();
 };
 
 /* ---------- backup ---------- */
@@ -1470,9 +1474,10 @@ var FS = (function(){
   }
   // after a change here: write it out a moment later
   function changed(){ if(!handle || !perm) return; clearTimeout(timer); timer = setTimeout(()=>sync(false), 1500); }
-  // while open: look for a newer file from Syncthing every 20 seconds
+  // while open (even in the background): look for a newer file from Syncthing every 15 seconds,
+  // and right away when the app is switched back to
   async function check(){
-    if(!linked() || !perm || busy || document.hidden) return;
+    if(!linked() || !perm || busy) return;
     try{ const h = dir ? await dir.getFileHandle(fname) : handle; const f = await h.getFile(); if(f.lastModified !== lastMod) sync(false); }catch(e){}
   }
   (async()=>{
@@ -1481,8 +1486,9 @@ var FS = (function(){
     buttons();
     if(linked()) sync(false);
   })();
-  setInterval(check, 20000);
+  setInterval(check, 15000);
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) check(); });
+  window.addEventListener("focus", check);
   return {
     changed, now: ()=>sync(true, true), make: ()=>link(true), pick: ()=>link(false), folder: linkDir,
     async stop(){ handle = null; dir = null; perm = false; await keep(null); await keep(null, "dir"); say("Stopped syncing on this device. The file and everything here stay as they are."); },
