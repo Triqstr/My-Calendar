@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8.1">
+<meta name="app-version" content="0.8.2">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -907,7 +907,10 @@ function editAppt(a, s){
   $("apDel").classList.remove("hidden");
   $("apDlg").showModal();
 }
+// a sync from the other device can swap in a fresh copy while this box is open: work on the current one
+function current(a){ if(!a) return a; const c = db.appts.find(x=>x.id===a.id); if(c) return c; db.appts.push(a); return a; }
 $("apForm").addEventListener("submit", e=>{
+  if(editing) editing = current(editing);
   const a = editing || {id: Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
   a.title = $("apTitle").value.trim() || "Appointment";
   a.date = $("apDate").value || state.day;
@@ -924,6 +927,7 @@ $("apForm").addEventListener("submit", e=>{
 $("apCancel").onclick = ()=>$("apDlg").close();
 $("apDel").onclick = ()=>{
   if(!editing) return;
+  editing = db.appts.find(x=>x.id===editing.id) || editing;
   const rep = editing.repeat && editing.repeat!=="none";
   if(rep && editingDay){
     const only = confirm("This appointment repeats.\n\nOK = delete only "+nice(editingDay)+"\nCancel = choose to delete all");
@@ -931,7 +935,7 @@ $("apDel").onclick = ()=>{
     if(!confirm("Delete EVERY time this appointment repeats?")) return;
   } else if(!confirm("Delete this appointment?")) return;
   if(editing.from) db.ignored[editing.from+"|"+editing.line] = 1;
-  db.appts = db.appts.filter(x=>x!==editing); save(); $("apDlg").close(); render();
+  db.appts = db.appts.filter(x=>x.id!==editing.id); save(); $("apDlg").close(); render();
 };
 
 /* ---------- backup ---------- */
