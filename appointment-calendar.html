@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8.2">
+<meta name="app-version" content="0.8.4">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -54,6 +54,7 @@
   .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
   .btn.danger{color:var(--warn)}
   .btn.small{padding:3px 8px;font-size:14px}
+  #fsBar{display:block;width:100%;border:0;border-radius:0;padding:10px;font-size:16px;font-weight:600;background:var(--warn);color:#fff;cursor:pointer}
   main{max-width:1200px;margin:0 auto;padding:12px}
   .nav{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
   .nav h2{margin:0;font-size:22px;min-width:200px}
@@ -188,6 +189,7 @@
 </style>
 </head>
 <body>
+<button id="fsBar" class="hidden">🔄 Sync is paused. Tap here, then choose Allow, to turn it back on.</button>
 <header>
   <div class="bar">
     <h1>📅 Calendar &amp; Journal</h1>
@@ -334,6 +336,18 @@
   </form>
 </dialog>
 
+<!-- Sync permission reminder, shown when the app opens and Chrome has paused file access -->
+<dialog id="fsDlg">
+  <div class="dlg" style="text-align:center;max-width:340px">
+    <h3 style="margin-top:0">🔄 Turn on sync</h3>
+    <p>Chrome needs your OK each time the calendar opens, so it can share changes with your other device.</p>
+    <div class="acts" style="justify-content:center;flex-direction:column;gap:8px">
+      <button class="btn primary" id="fsDlgYes" style="font-size:18px;padding:12px">Tap to sync</button>
+      <button class="btn" id="fsDlgNo">Not now</button>
+    </div>
+  </div>
+</dialog>
+
 <!-- Backup dialog -->
 <dialog id="bkDlg">
   <div class="dlg">
@@ -361,7 +375,8 @@
       <button class="btn" id="fsNow">Sync now</button>
       <button class="btn danger" id="fsOff">Stop syncing</button>
     </div>
-    <p class="muted" id="fsMsg" style="font-size:14px;margin:6px 0 14px"></p>
+    <p class="muted" id="fsMsg" style="font-size:14px;margin:6px 0 2px"></p>
+    <p class="muted" id="fsInfo" style="font-size:12px;margin:0 0 14px"></p>
     <h3>Reminders</h3>
     <div class="row"><div class="lbl">New appointments with a time get these reminders<span class="remed" id="stRems"></span></div></div>
     <div class="row"><div class="lbl">New all-day items get these reminders<span class="remed" id="stDayRems"></span></div></div>
@@ -1384,6 +1399,7 @@ var FS = (function(){
   const ok = "showOpenFilePicker" in window, okDir = "showDirectoryPicker" in window, NAME = "my-calendar-sync.json";
   // dir: the synced folder (best: always finds the newest copy, even after Syncthing replaces the file)
   // handle: the sync file itself (found inside dir each time, or a single linked file from v0.7)
+  const info = {wrote:0, checked:0, read:0, fileTime:0};
   let dir = null, fname = NAME, handle = null, perm = false, busy = false, again = false, timer = null, lastMod = 0, status = "";
   // the file's "handle" lives in IndexedDB (localStorage can't hold it)
   function idb(){ return new Promise((res,rej)=>{ const r = indexedDB.open("myCalendarSync",1); r.onupgradeneeded = ()=>r.result.createObjectStore("h"); r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error); }); }
@@ -1398,7 +1414,11 @@ var FS = (function(){
     $("fsPick").classList.toggle("hidden", !ok || okDir && !(handle && !dir));
     $("fsPick").textContent = handle && !dir ? "Choose the file again…" : "Use one file instead…";
     $("fsNow").classList.toggle("hidden", !linked()); $("fsOff").classList.toggle("hidden", !linked()); }
-  function pill(){ const b = $("fsPill"); if(!b) return;
+  const t = ms => ms ? new Date(ms).toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit"}) : "never";
+  function details(){ const m = $("fsInfo"); if(!m) return;
+    m.textContent = !linked() ? "" : "Permission: " + (perm ? "yes" : "NO, tap the red bar") + " · Saved to file: " + t(info.wrote) + " · Read file: " + t(info.read) + " · Last check: " + t(info.checked) + " · File changed: " + t(info.fileTime); }
+  function pill(){ const b = $("fsPill"); if(!b) return; details();
+    const bar = $("fsBar"); if(bar) bar.classList.toggle("hidden", !linked() || perm);
     if(!linked()){ b.classList.add("hidden"); return; }
     b.classList.remove("hidden");
     b.textContent = !perm ? "Sync: tap to allow" : busy ? "Sync ⟳" : /couldn|can't|not /i.test(status) ? "Sync ⚠" : "Sync ✓";
@@ -1419,7 +1439,7 @@ var FS = (function(){
       if(typeof saveJournal==="function") saveJournal();
       if(dir){ try{ handle = await dir.getFileHandle(fname, {create:true}); }catch(e){ throw new Error("Couldn't open the sync folder. If it was moved or renamed, tap Choose the folder again… ("+(e && e.name || "error")+")"); } }
       let file; try{ file = await handle.getFile(); }catch(e){ throw new Error("Couldn't find the sync file. If it was moved or renamed, choose it again… ("+(e && e.name || "error")+")"); }
-      let theirs = null; const txt = await file.text();
+      let theirs = null; const txt = await file.text(); info.read = Date.now(); info.fileTime = file.lastModified;
       if(txt.trim()){ try{ theirs = JSON.parse(txt); }catch(e){ theirs = null; } }
       if(theirs && !(theirs.appts && theirs.journal)) throw new Error("That file isn't a calendar sync file.");
       let changedHere = false;
@@ -1434,7 +1454,7 @@ var FS = (function(){
       if(changedHere){ snap = snapshot(); save(true); jFor = null; render(); }
       const out = fileCopy();
       if(out !== txt){ // writing only real changes keeps Syncthing from making conflict copies
-        const w = await handle.createWritable(); await w.write(out); await w.close();
+        const w = await handle.createWritable(); await w.write(out); await w.close(); info.wrote = Date.now();
       }
       try{ lastMod = (await handle.getFile()).lastModified; }catch(e){}
       for(const n of done){ try{ await dir.removeEntry(n); }catch(e){} }
@@ -1473,21 +1493,32 @@ var FS = (function(){
     await sync(true, true);
   }
   // after a change here: write it out a moment later
-  function changed(){ if(!handle || !perm) return; clearTimeout(timer); timer = setTimeout(()=>sync(false), 1500); }
+  function changed(){ if(!linked() || !perm) return; clearTimeout(timer); timer = setTimeout(()=>sync(false), 1500); }
   // while open (even in the background): look for a newer file from Syncthing every 15 seconds,
   // and right away when the app is switched back to
   async function check(){
-    if(!linked() || !perm || busy) return;
-    try{ const h = dir ? await dir.getFileHandle(fname) : handle; const f = await h.getFile(); if(f.lastModified !== lastMod) sync(false); }catch(e){}
+    if(!linked() || busy) return;
+    if(!perm){ await allowed(false); pill(); if(!perm) return; }
+    info.checked = Date.now(); details();
+    // read it again when its time changed, and every minute anyway in case the phone reports an old time
+    try{ const h = dir ? await dir.getFileHandle(fname) : handle; const f = await h.getFile(); info.fileTime = f.lastModified;
+      if(f.lastModified !== lastMod || Date.now() - info.read > 60e3) sync(false); }catch(e){ sync(false); }
   }
   (async()=>{
     if(!ok) { buttons(); return; }
     try{ dir = await recall("dir"); fname = (await recall("fname")) || NAME; handle = dir ? null : await recall(); }catch(e){ dir = null; handle = null; }
     buttons();
-    if(linked()) sync(false);
+    if(linked()){ await sync(false); remind(); }
   })();
+  // ask with a pop-up when the app opens (or comes back) and Chrome has paused file access
+  async function remind(){
+    if(!linked() || document.hidden) return;
+    if(!perm) await allowed(false);
+    const d = $("fsDlg"); if(!d || perm || d.open || document.querySelector("dialog[open]")) return;
+    d.showModal();
+  }
   setInterval(check, 15000);
-  document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) check(); });
+  document.addEventListener("visibilitychange", ()=>{ if(!document.hidden){ check(); remind(); } });
   window.addEventListener("focus", check);
   return {
     changed, now: ()=>sync(true, true), make: ()=>link(true), pick: ()=>link(false), folder: linkDir,
@@ -1502,6 +1533,9 @@ $("fsPick").onclick = ()=>FS.pick();
 $("fsNow").onclick = ()=>FS.now();
 $("fsOff").onclick = ()=>FS.stop();
 $("fsPill").onclick = ()=>FS.tap();
+$("fsBar").onclick = ()=>FS.tap();
+$("fsDlgYes").onclick = ()=>{ $("fsDlg").close(); FS.tap(); };
+$("fsDlgNo").onclick = ()=>$("fsDlg").close();
 
 /* ---------- updates ---------- */
 const VERSION = document.querySelector('meta[name=app-version]').content;
