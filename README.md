@@ -12,5 +12,6 @@ An appointment calendar with a journal and a perpetual calendar, in one web page
 - Pop-up alerts while it is open, even in the background
 - Works offline and can be installed on a PC or Android phone (Chrome: menu, then *Install app* / *Add to Home screen*)
 - Data stays in your browser. Settings > Backup moves it between devices.
+- **Sync between devices** (v0.7): in Settings, link one file inside a Syncthing (or Drive/Dropbox/OneDrive) folder on each device. Every change is written to it, and changes from the other device are merged in item by item, deletes included. Needs Chrome or Edge (PC or Android).
 
 Open it online at https://triqstr.github.io/My-Calendar/ or download `appointment-calendar.html` and open it in a browser.
