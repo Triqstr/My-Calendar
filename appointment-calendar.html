@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.7">
+<meta name="app-version" content="0.8">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -148,7 +148,15 @@
   .remed .rem button{border:none;background:none;color:var(--muted);cursor:pointer;font-size:16px}
   .remed .addrow,.remed .custom{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .remed select,.remed input{border:1px solid var(--line);border-radius:8px;padding:5px 6px;background:var(--field);color:var(--ink);font-size:15px}
-  .remed input[type=number]{width:70px}
+  .remed input[type=number]{width:64px}
+  .remed input[type=time]{width:auto;flex:none}
+  .remed .rem{flex-wrap:wrap}
+  .remed .rem .x{margin-left:auto}
+  .remed .remnote{font-size:13px;color:var(--muted);margin:-2px 0 0 8px}
+  .remed .addrem{align-self:flex-start}
+  .remed .pophint{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--warn)}
+  .chk{display:flex;align-items:center;gap:6px;font-size:15px;color:var(--ink)}
+  .chk input{width:auto}
   .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
 
   input[type=search]{border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:200px;background:var(--field)}
@@ -315,7 +323,7 @@
       <label>End<input type="time" id="apEnd"></label>
     </div>
     <div class="row"><label>Where<input id="apWhere" placeholder="Place or address"></label></div>
-    <div class="row"><div class="lbl">Reminders <small class="muted" style="font-weight:normal">(pick 🔔 Notification or ✉ Email for each one)</small><span class="remed" id="apRems"></span></div></div>
+    <div class="row"><div class="lbl">Reminders <span class="remed" id="apRems"></span></div></div>
     <div class="row"><label>Notes<textarea id="apNotes" placeholder="Bring list of medicines, questions to ask…"></textarea></label></div>
     <div class="acts">
       <button type="button" class="btn danger" id="apDel">Delete</button>
@@ -354,11 +362,11 @@
     </div>
     <p class="muted" id="fsMsg" style="font-size:14px;margin:6px 0 14px"></p>
     <h3>Reminders</h3>
-    <div class="row"><div class="lbl">My usual reminders for timed appointments<span class="remed" id="stRems"></span></div></div>
-    <div class="row"><div class="lbl">My usual reminders for all-day items<span class="remed" id="stDayRems"></span></div></div>
-    <div class="acts" style="justify-content:flex-start;margin-top:0"><button class="btn" id="stNotify">Turn on pop-up alerts</button><button class="btn" id="stTest">Test</button></div>
+    <div class="row"><div class="lbl">New appointments with a time get these reminders<span class="remed" id="stRems"></span></div></div>
+    <div class="row"><div class="lbl">New all-day items get these reminders<span class="remed" id="stDayRems"></span></div></div>
+    <div class="acts" style="justify-content:flex-start;margin-top:0"><label class="chk"><input type="checkbox" id="stPop"> Pop up alerts on this device</label><button class="btn" id="stTest">Test</button></div>
     <p class="muted" id="stMsg" style="font-size:14px;margin:6px 0 0"></p>
-    <p class="muted" style="font-size:13px;margin:6px 0 14px">Alerts pop up while this calendar is open (a tab or the installed app can be in the background). If it is fully closed, alerts can't go off, so you'll see missed ones next time you open it. For alerts you can count on, connect Google Calendar above. Email reminders only come from Google.</p>
+    <p class="muted" style="font-size:13px;margin:6px 0 14px">This calendar pops up its alerts while it's open (a tab or the installed app can be in the background). If it's fully closed, they can't go off, so you'll see missed ones next time you open it. On a phone, Google Calendar (connected above) reminds you even when this is closed. Email reminders only come from Google.</p>
     <h3>Backup &amp; move to another device</h3>
     <p class="muted" style="margin-top:0">Your appointments and journal are saved in this browser only. To move them between your PC and phone, save a backup file on one and open it on the other (Google Drive works well for this).</p>
     <div class="acts" style="justify-content:flex-start;flex-wrap:wrap">
@@ -929,18 +937,45 @@ remEditor($("stDayRems"), ()=>db.settings.dayRems, v=>{ db.settings.dayRems = v;
 try{ $("stTheme").value = localStorage.getItem("apptJournal.theme") || "auto"; }catch(e){}
 $("stTheme").onchange = e=>{ try{ localStorage.setItem("apptJournal.theme", e.target.value); }catch(x){} window.applyTheme(); };
 
+// Pop-up alerts are chosen per device. Computers default to on (Google's own alerts only
+// show there while Google Calendar is open in a tab); phones leave them to Google once it's connected.
+var POPKEY = "apptJournal.popups";
+function isPhone(){ return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent); }
+function popupsHere(){ let v = null; try{ v = localStorage.getItem(POPKEY); }catch(e){} if(v!=null) return v==="1";
+  return !isPhone() || !(typeof GS!=="undefined" && GS.on()); }
+function setPopupsHere(on){ try{ localStorage.setItem(POPKEY, on ? "1" : "0"); }catch(e){} }
+async function turnOnPopups(){
+  if("Notification" in window && Notification.permission==="default"){ try{ await Notification.requestPermission(); }catch(e){} }
+  setPopupsHere(true); db.settings.notify = true;
+}
+function popupHint(box, wanted){
+  let h = box.querySelector(".pophint"); if(h) h.remove();
+  if(!wanted()) return;
+  const granted = "Notification" in window && Notification.permission==="granted";
+  if(popupsHere() && granted) return;
+  h = document.createElement("div"); h.className = "pophint";
+  if("Notification" in window && Notification.permission==="denied"){
+    h.textContent = "Pop-ups are blocked for this page. Click the icon left of the web address, then allow Notifications.";
+  } else {
+    h.innerHTML = '<span>Pop-up alerts are off on this device.</span> <button type="button" class="btn small primary">Turn on</button>';
+    h.querySelector("button").onclick = async ()=>{ await turnOnPopups(); box._draw(); };
+  }
+  box.appendChild(h);
+}
 function notifyState(){
   if(!("Notification" in window)) return "This browser can't show pop-up alerts here. On-screen alerts still work while it's open.";
-  if(Notification.permission==="granted") return "Pop-up alerts are on.";
+  if(!popupsHere()) return "Pop-up alerts are off on this device"+(GS.on() ? " (Google Calendar sends them instead)." : ".");
+  if(Notification.permission==="granted") return "Pop-up alerts are on for this device.";
   if(Notification.permission==="denied") return "Pop-up alerts are blocked. Allow notifications for this page in the browser's site settings.";
   return "Pop-up alerts are off.";
 }
-$("stNotify").onclick = async ()=>{
-  if("Notification" in window){ try{ await Notification.requestPermission(); }catch(e){} }
-  db.settings.notify = true; save(); $("stMsg").textContent = notifyState();
+$("stPop").checked = popupsHere();
+$("stPop").onchange = async ()=>{
+  if($("stPop").checked) await turnOnPopups(); else setPopupsHere(false);
+  $("stPop").checked = popupsHere(); $("stMsg").textContent = notifyState();
 };
 $("stTest").onclick = ()=>{ $("bkDlg").close(); alertNow("Test reminder", "This is how a reminder looks.", "test"); };
-$("menuBtn").onclick = ()=>{ $("stMsg").textContent = notifyState();
+$("menuBtn").onclick = ()=>{ $("stMsg").textContent = notifyState(); $("stPop").checked = popupsHere();
   $("gMsg").textContent = GS.status() || (!GS.canUse() ? "Works in the online copy at triqstr.github.io/My-Calendar, not in a downloaded file." : GS.on() ? "Connected." : "Not connected.");
   $("gOn").classList.toggle("hidden", GS.on()); $("gNow").classList.toggle("hidden", !GS.on()); $("gOff").classList.toggle("hidden", !GS.on()); $("fsMsg").textContent = FS.status(); $("bkMsg").textContent = db.saved ? "Last change: "+new Date(db.saved).toLocaleString() : ""; $("bkDlg").showModal(); };
 $("bkClose").onclick = ()=>$("bkDlg").close();
@@ -988,9 +1023,9 @@ var MAX_REMS = 5, MAX_MIN = 40320; // Google allows 5 reminders, up to 4 weeks b
 function plural(n, w){ return n+" "+w+(n===1?"":"s"); }
 function remText(r, allDay, bare){
   let t;
-  if(allDay){
-    const days = Math.max(1, Math.ceil(r.m/1440)), at = days*1440 - r.m;
-    t = (days===1 ? "The day before" : plural(days,"day")+" before")+" at "+fmtTime(pad(Math.floor(at/60))+":"+pad(at%60));
+  if(allDay || r.t!=null){
+    const c = asClock(r);
+    t = (c.d===0 ? "On the day" : c.d===1 ? "The day before" : plural(c.d,"day")+" before")+" at "+fmtTime(c.t);
   } else {
     const m = r.m;
     t = m===0 ? "At the start time" : m%10080===0 ? plural(m/10080,"week")+" before" : m%1440===0 ? plural(m/1440,"day")+" before"
@@ -999,64 +1034,95 @@ function remText(r, allDay, bare){
   if(bare) return t;
   return (r.how==="email" ? "✉ Email " : "🔔 ")+(r.how==="email" ? t.charAt(0).toLowerCase()+t.slice(1) : t);
 }
-// list of reminders with ✕ to remove, a quick-pick and a Custom… form
+// What a reminder looks like: {m: minutes before the start, how} or, for "at a clock time",
+// {d: days before (0 = that day), t: "HH:MM", how}. All-day items start at midnight, like Google.
+function toMin(t){ const [h,m] = String(t||"0:0").split(":").map(Number); return h*60+(m||0); }
+function remMin(r, timeOrAllDay){
+  if(r.t==null) return r.m;
+  const st = typeof timeOrAllDay==="string" ? toMin(timeOrAllDay) : 0;
+  return st + r.d*1440 - toMin(r.t);
+}
+// for all-day items, plain minutes are shown as "N days before at time"
+function asClock(r){
+  if(r.t!=null) return r;
+  const d = Math.max(0, Math.ceil(r.m/1440)), at = d*1440 - r.m;
+  return {d, t: pad(Math.floor(at/60))+":"+pad(at%60), how:r.how};
+}
+function remKey(r){ return r.t!=null ? r.d+"@"+r.t+"|"+r.how : r.m+"|"+r.how; }
+// a simple form for each reminder: [Notification/Email] [number] [when] [time] ✕
 function remEditor(box, get, set, allDay){
+  const UNITS = [["min","minutes before",1],["hour","hours before",60],["day","days before",1440],["week","weeks before",10080]];
   const draw = ()=>{
-    const list = get() || [], ad = typeof allDay==="function" ? allDay() : allDay;
+    const ad = typeof allDay==="function" ? allDay() : allDay;
+    const list = (get() || []).map(r=>ad ? asClock(r) : Object.assign({},r));
     box.innerHTML = "";
     if(!list.length){ const e = document.createElement("div"); e.className = "muted"; e.style.fontSize = "14px"; e.textContent = "No reminders"; box.appendChild(e); }
+    const put = l=>{ set(l); draw(); };
     list.forEach((r,i)=>{
       const row = document.createElement("div"); row.className = "rem";
-      row.innerHTML = '<select class="how" title="How you get this reminder"><option value="popup">🔔 Notification</option><option value="email">✉ Email</option></select><span></span><button type="button" title="Remove">✕</button>';
-      row.querySelector("span").textContent = remText(r, ad, true);
-      const hs = row.querySelector("select"); hs.value = r.how==="email" ? "email" : "popup";
-      hs.onchange = ()=>{ const l = list.slice(); l[i] = {m:r.m, how:hs.value}; set(l.filter((x,j)=>!l.some((y,k)=>k<j && y.m===x.m && y.how===x.how))); draw(); };
-      row.querySelector("button").onclick = ()=>{ const l = list.slice(); l.splice(i,1); set(l); draw(); };
-      box.appendChild(row);
-    });
-    if(list.length >= MAX_REMS){ const e = document.createElement("div"); e.className = "muted"; e.style.fontSize = "13px"; e.textContent = "5 is the most (Google's limit)."; box.appendChild(e); return; }
-    const add = document.createElement("div"); add.className = "addrow";
-    const presets = ad ? [[900,"The day before at 9:00 AM"],[1440-480+1440,"2 days before at 8:00 AM"],[7*1440-540,"1 week before at 9:00 AM"]]
-                       : [[0,"At the start time"],[5,"5 minutes before"],[10,"10 minutes before"],[15,"15 minutes before"],[30,"30 minutes before"],[60,"1 hour before"],[120,"2 hours before"],[1440,"1 day before"],[2880,"2 days before"],[10080,"1 week before"]];
-    add.innerHTML = '<select><option value="">+ Add a reminder…</option>'+presets.map(p=>'<option value="'+p[0]+'">'+p[1]+'</option>').join("")+'<option value="custom">Custom…</option></select>';
-    const sel = add.querySelector("select");
-    sel.onchange = ()=>{
-      if(sel.value==="custom"){ custom(); return; }
-      if(sel.value==="") return;
-      const l = list.slice(); const m = +sel.value;
-      if(!l.some(r=>r.m===m && r.how==="popup")) l.push({m, how:"popup"});
-      l.sort((x,y)=>x.m-y.m); set(l); draw();
-    };
-    box.appendChild(add);
-    function custom(){
-      add.remove();
-      const c = document.createElement("div"); c.className = "custom";
-      c.innerHTML = ad
-        ? '<input type="number" min="1" max="28" value="1"> <span>day(s) before at</span> <input type="time" value="09:00" style="width:auto">'
-        : '<input type="number" min="0" value="45"> <select><option value="1">minutes</option><option value="60">hours</option><option value="1440">days</option><option value="10080">weeks</option></select> <span>before</span>';
-      c.innerHTML += ' <select class="how"><option value="popup">as a 🔔 notification</option><option value="email">as an ✉ email</option></select>'+
-        ' <button type="button" class="btn small primary">Add</button> <button type="button" class="btn small">Cancel</button>';
-      const [ok, cancel] = c.querySelectorAll("button");
-      c.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); ok.click(); } });
-      cancel.onclick = draw;
-      ok.onclick = ()=>{
-        let m;
-        if(ad){ const days = Math.max(1, +c.querySelector("input[type=number]").value||1); const [h,mi] = (c.querySelector("input[type=time]").value||"09:00").split(":").map(Number); m = days*1440 - (h*60+mi); }
-        else { m = Math.max(0, Math.round((+c.querySelector("input").value||0) * +c.querySelector("select").value)); }
-        if(m > MAX_MIN){ alertBox(c, "Google allows up to 4 weeks before."); return; }
-        const how = c.querySelector(".how").value;
-        const l = list.slice(); if(!l.some(r=>r.m===m && r.how===how)) l.push({m, how});
-        l.sort((x,y)=>x.m-y.m); set(l); draw();
+      // which "when" choice this reminder is
+      let kind, num = 1;
+      if(r.t!=null) kind = r.d===0 ? "today" : r.d===1 ? "daybefore" : "daysat", num = Math.max(2, r.d);
+      else if(r.m===0) kind = "start";
+      else { const u = r.m%10080===0 ? UNITS[3] : r.m%1440===0 ? UNITS[2] : r.m%60===0 ? UNITS[1] : UNITS[0]; kind = u[0]; num = r.m/u[2]; }
+      const whens = (ad ? [] : [["start","at the start time"]].concat(UNITS.map(u=>[u[0],u[1]])))
+        .concat([["today", ad ? "on the day, at" : "on the day, at"],["daybefore","the day before, at"],["daysat","days before, at"]]);
+      row.innerHTML = '<select class="how" title="How you get this reminder"><option value="popup">🔔 Notification</option><option value="email">✉ Email</option></select>'+
+        '<input type="number" class="num" min="1" step="1">'+
+        '<select class="when">'+whens.map(w=>'<option value="'+w[0]+'">'+w[1]+'</option>').join("")+'</select>'+
+        '<input type="time" class="clock">'+
+        '<button type="button" class="x" title="Remove this reminder">✕</button>';
+      const hs = row.querySelector(".how"), n = row.querySelector(".num"), w = row.querySelector(".when"), c = row.querySelector(".clock");
+      hs.value = r.how==="email" ? "email" : "popup"; w.value = kind; n.value = num; c.value = r.t || "09:00";
+      n.min = kind==="daysat" ? 2 : 1;
+      const shape = ()=>{
+        const k = w.value;
+        n.style.display = (k==="start"||k==="today"||k==="daybefore") ? "none" : "";
+        c.style.display = (k==="today"||k==="daybefore"||k==="daysat") ? "" : "none";
       };
-      box.appendChild(c);
+      shape();
+      const read = ()=>{
+        const k = w.value, how = hs.value, v = Math.max(1, Math.round(+n.value||1));
+        if(k==="start") return {m:0, how};
+        if(k==="today") return {d:0, t:c.value||"09:00", how};
+        if(k==="daybefore") return {d:1, t:c.value||"09:00", how};
+        if(k==="daysat") return {d:Math.min(v,28), t:c.value||"09:00", how};
+        const u = UNITS.find(x=>x[0]===k); return {m:Math.min(v*u[2], MAX_MIN), how};
+      };
+      const update = ()=>{ const l = list.slice(); l[i] = read(); put(l); };
+      hs.onchange = update; c.onchange = update; n.onchange = update;
+      w.onchange = ()=>{
+        // keep the number when it still makes sense; switching to a clock time starts at 9 AM
+        if(w.value==="daysat" && +n.value<2) n.value = 2;
+        update();
+      };
+      row.querySelector(".x").onclick = ()=>{ const l = list.slice(); l.splice(i,1); put(l); };
+      box.appendChild(row);
+      const note = remNote(read(), ad);
+      if(note){ const e = document.createElement("div"); e.className = "remnote"; e.textContent = note; box.appendChild(e); }
+    });
+    if(list.length >= MAX_REMS){ const e = document.createElement("div"); e.className = "muted"; e.style.fontSize = "13px"; e.textContent = "5 is the most (Google's limit)."; box.appendChild(e); }
+    else {
+      const add = document.createElement("button"); add.type = "button"; add.className = "btn small addrem"; add.textContent = "+ Add a reminder";
+      add.onclick = ()=>{ const l = list.slice(); l.push(ad ? {d:1, t:"09:00", how:"popup"} : {m:10, how:"popup"}); put(l); };
+      box.appendChild(add);
     }
+    if(box._after) box._after();
   };
   box._draw = draw; draw();
+}
+// a plain warning when a reminder can't work the way it reads
+function remNote(r, allDay){
+  const m = remMin(r, allDay ? true : "00:00");
+  if(r.t!=null && allDay && m < 0) return r.how==="email" ? "Google can't email on the day of an all-day item. Pick \"the day before\" instead." : "This one pops up from this calendar only (Google can't do same-day reminders for all-day items).";
+  if(m > MAX_MIN) return "Google allows up to 4 weeks before.";
+  return "";
 }
 function alertBox(c, msg){ let e = c.querySelector(".err"); if(!e){ e = document.createElement("div"); e.className = "err"; e.style.cssText = "color:var(--warn);font-size:13px;width:100%"; c.appendChild(e); } e.textContent = msg; }
 var dlgRems = null;
 function drawDlgRems(){
   const allDay = ()=>!$("apTime").value;
+  $("apRems")._after = ()=>popupHint($("apRems"), ()=>(dlgRems || defRems(allDay())).some(r=>r.how!=="email"));
   remEditor($("apRems"), ()=>dlgRems || defRems(allDay()), v=>{ dlgRems = v; }, allDay);
 }
 $("apTime").addEventListener("change", ()=>{
@@ -1085,7 +1151,7 @@ function toast(title, body, onOpen){
 async function alertNow(title, body, tag, s){
   const open = s ? ()=>openDay(s) : null;
   toast("🔔 "+title, body, open); beep();
-  if(!("Notification" in window) || Notification.permission!=="granted") return;
+  if(!("Notification" in window) || Notification.permission!=="granted" || (tag!=="test" && !popupsHere())) return;
   try{
     const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
     if(reg){ await reg.showNotification(title, {body, tag, renotify:true, requireInteraction:true, icon:"icon.svg", data:{day:s}}); return; }
@@ -1102,11 +1168,14 @@ function checkReminders(first){
       const st = startOf(a,s);
       remsOf(a).forEach(r=>{
         if(r.how==="email") return; // Google sends those
-        const k = a.id+"|"+s+"|"+r.m; if(db.fired[k] || db.fired[a.id+"|"+s+"|all"]) return;
-        const at = new Date(st - r.m*60000);
+        const rm = remMin(r, a.time||null);
+        const k = a.id+"|"+s+"|"+rm; if(db.fired[k] || db.fired[a.id+"|"+s+"|all"]) return;
+        const at = new Date(st - rm*60000);
         if(at > now) return;
         db.fired[k] = Date.now();
-        if(GS.covers(a)) return; // Google Calendar sends this one
+        // Google sends this one, unless this device is set to pop up its own alerts
+        // (on a computer, Google's alerts only show while Google Calendar is open in a tab)
+        if(GS.covers(a) && !popupsHere() && rm >= 0) return;
         const body = (a.time ? fmtTime(a.time) : "All day")+" · "+nice(s,"noyear")+(a.where?" · "+a.where:"");
         if(now - at > 30*60000){ if(!seen.has(a.id+s)){ seen.add(a.id+s); missed.push(a.title+" ("+body+")"); } }
         else alertNow(a.title, body, k, s);
@@ -1190,7 +1259,8 @@ var GS = (function(){
                                                           : "EXDATE;VALUE=DATE:"+a.skip.map(d=>d.replace(/-/g,"")).join(","));
     }
     // all-day items: Google counts back from midnight, so 900 minutes = 9 AM the day before
-    e.reminders = { useDefault:false, overrides: remsOf(a).slice(0, MAX_REMS).map(r=>({method: r.how==="email" ? "email" : "popup", minutes: Math.min(Math.max(0, r.m), MAX_MIN)})) };
+    e.reminders = { useDefault:false, overrides: remsOf(a).map(r=>({method: r.how==="email" ? "email" : "popup", minutes: remMin(r, a.time||null)}))
+      .filter(o=>o.minutes>=0 && o.minutes<=MAX_MIN).slice(0, MAX_REMS) };
     return e;
   }
   const sigOf = a => JSON.stringify(eventOf(a));
@@ -1313,7 +1383,8 @@ var FS = (function(){
   const when = () => new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
   function say(t){ status = t; const m = $("fsMsg"); if(m) m.textContent = t; buttons(); pill(); }
   function buttons(){ if(!$("fsNew")) return;
-    $("fsNew").classList.toggle("hidden", !ok || !!handle); $("fsPick").classList.toggle("hidden", !ok || !!handle);
+    $("fsNew").classList.toggle("hidden", !ok || !!handle); $("fsPick").classList.toggle("hidden", !ok);
+    $("fsPick").textContent = handle ? "Choose the file again…" : "Use existing sync file…";
     $("fsNow").classList.toggle("hidden", !handle); $("fsOff").classList.toggle("hidden", !handle); }
   function pill(){ const b = $("fsPill"); if(!b) return;
     if(!handle){ b.classList.add("hidden"); return; }
@@ -1323,18 +1394,18 @@ var FS = (function(){
   async function allowed(ask){
     if(!handle) return false;
     const o = {mode:"readwrite"};
-    try{ perm = (await handle.queryPermission(o)) === "granted" || (ask && (await handle.requestPermission(o)) === "granted"); }catch(e){ perm = false; }
+    try{ perm = (await handle.queryPermission(o)) === "granted" || (ask && (await handle.requestPermission(o)) === "granted"); }catch(e){ perm = false; console.warn("sync permission", e); }
     return perm;
   }
   // read the file, merge it in, and write the result back (only if something differs)
   async function sync(ask, force){
     if(!handle) return;
     if(busy){ again = true; return; }
-    if(!(await allowed(ask))){ say(ask ? "Not allowed to use the sync file. Tap Sync to try again." : "Tap the Sync button at the top to let the app use your sync file."); return; }
+    if(!(await allowed(ask))){ say(ask ? "Chrome hasn't let the app save to the sync file yet. Tap Sync now, then choose Allow (or Edit file)." : "Tap the Sync button at the top, then choose Allow, to let the app use your sync file."); return; }
     busy = true; pill();
     try{
       if(typeof saveJournal==="function") saveJournal();
-      let file; try{ file = await handle.getFile(); }catch(e){ throw new Error("Couldn't find the sync file. If Syncthing moved or renamed it, choose it again."); }
+      let file; try{ file = await handle.getFile(); }catch(e){ throw new Error("Couldn't find the sync file. If it was moved or renamed, tap Choose the file again… ("+(e && e.name || "error")+")"); }
       let theirs = null; const txt = await file.text();
       if(txt.trim()){ try{ theirs = JSON.parse(txt); }catch(e){ theirs = null; } }
       if(theirs && !(theirs.appts && theirs.journal)) throw new Error("That file isn't a calendar sync file.");
@@ -1348,7 +1419,7 @@ var FS = (function(){
       try{ lastMod = (await handle.getFile()).lastModified; }catch(e){}
       db.syncedAt = Date.now(); localStorage.setItem(KEY, JSON.stringify(db));
       say((changedHere ? "Got changes from your other device. " : "") + "In sync with " + handle.name + " (" + when() + ").");
-    }catch(e){ say(e.message || "Couldn't sync this time. Tap Sync now to try again."); }
+    }catch(e){ say((e && e.message || "Couldn't sync this time.") + (e && e.name && !/^Error$/.test(e.name) ? " ("+e.name+")" : "") + " Tap Sync now to try again."); }
     finally{ busy = false; pill(); if(again){ again = false; sync(false); } }
   }
   async function link(make){
@@ -1358,6 +1429,8 @@ var FS = (function(){
       if(make) h = await window.showSaveFilePicker({suggestedName:"my-calendar-sync.json", types:[{description:"Calendar sync file", accept:{"application/json":[".json"]}}]});
       else [h] = await window.showOpenFilePicker({types:[{description:"Calendar sync file", accept:{"application/json":[".json"]}}]});
     }catch(e){ return; } // picker closed
+    // a file picked with "open" is read-only at first: ask to edit it right away, while the tap still counts
+    if(!make){ try{ await h.requestPermission({mode:"readwrite"}); }catch(e){} }
     handle = h; await keep(h);
     await sync(true, true);
   }
