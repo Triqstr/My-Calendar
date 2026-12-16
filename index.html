@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.7">
+<meta name="app-version" content="0.7.1">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -1313,7 +1313,8 @@ var FS = (function(){
   const when = () => new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
   function say(t){ status = t; const m = $("fsMsg"); if(m) m.textContent = t; buttons(); pill(); }
   function buttons(){ if(!$("fsNew")) return;
-    $("fsNew").classList.toggle("hidden", !ok || !!handle); $("fsPick").classList.toggle("hidden", !ok || !!handle);
+    $("fsNew").classList.toggle("hidden", !ok || !!handle); $("fsPick").classList.toggle("hidden", !ok);
+    $("fsPick").textContent = handle ? "Choose the file again…" : "Use existing sync file…";
     $("fsNow").classList.toggle("hidden", !handle); $("fsOff").classList.toggle("hidden", !handle); }
   function pill(){ const b = $("fsPill"); if(!b) return;
     if(!handle){ b.classList.add("hidden"); return; }
@@ -1323,18 +1324,18 @@ var FS = (function(){
   async function allowed(ask){
     if(!handle) return false;
     const o = {mode:"readwrite"};
-    try{ perm = (await handle.queryPermission(o)) === "granted" || (ask && (await handle.requestPermission(o)) === "granted"); }catch(e){ perm = false; }
+    try{ perm = (await handle.queryPermission(o)) === "granted" || (ask && (await handle.requestPermission(o)) === "granted"); }catch(e){ perm = false; console.warn("sync permission", e); }
     return perm;
   }
   // read the file, merge it in, and write the result back (only if something differs)
   async function sync(ask, force){
     if(!handle) return;
     if(busy){ again = true; return; }
-    if(!(await allowed(ask))){ say(ask ? "Not allowed to use the sync file. Tap Sync to try again." : "Tap the Sync button at the top to let the app use your sync file."); return; }
+    if(!(await allowed(ask))){ say(ask ? "Chrome hasn't let the app save to the sync file yet. Tap Sync now, then choose Allow (or Edit file)." : "Tap the Sync button at the top, then choose Allow, to let the app use your sync file."); return; }
     busy = true; pill();
     try{
       if(typeof saveJournal==="function") saveJournal();
-      let file; try{ file = await handle.getFile(); }catch(e){ throw new Error("Couldn't find the sync file. If Syncthing moved or renamed it, choose it again."); }
+      let file; try{ file = await handle.getFile(); }catch(e){ throw new Error("Couldn't find the sync file. If it was moved or renamed, tap Choose the file again… ("+(e && e.name || "error")+")"); }
       let theirs = null; const txt = await file.text();
       if(txt.trim()){ try{ theirs = JSON.parse(txt); }catch(e){ theirs = null; } }
       if(theirs && !(theirs.appts && theirs.journal)) throw new Error("That file isn't a calendar sync file.");
@@ -1348,7 +1349,7 @@ var FS = (function(){
       try{ lastMod = (await handle.getFile()).lastModified; }catch(e){}
       db.syncedAt = Date.now(); localStorage.setItem(KEY, JSON.stringify(db));
       say((changedHere ? "Got changes from your other device. " : "") + "In sync with " + handle.name + " (" + when() + ").");
-    }catch(e){ say(e.message || "Couldn't sync this time. Tap Sync now to try again."); }
+    }catch(e){ say((e && e.message || "Couldn't sync this time.") + (e && e.name && !/^Error$/.test(e.name) ? " ("+e.name+")" : "") + " Tap Sync now to try again."); }
     finally{ busy = false; pill(); if(again){ again = false; sync(false); } }
   }
   async function link(make){
@@ -1358,6 +1359,8 @@ var FS = (function(){
       if(make) h = await window.showSaveFilePicker({suggestedName:"my-calendar-sync.json", types:[{description:"Calendar sync file", accept:{"application/json":[".json"]}}]});
       else [h] = await window.showOpenFilePicker({types:[{description:"Calendar sync file", accept:{"application/json":[".json"]}}]});
     }catch(e){ return; } // picker closed
+    // a file picked with "open" is read-only at first: ask to edit it right away, while the tap still counts
+    if(!make){ try{ await h.requestPermission({mode:"readwrite"}); }catch(e){} }
     handle = h; await keep(h);
     await sync(true, true);
   }
