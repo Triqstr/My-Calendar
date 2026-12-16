@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8.3">
+<meta name="app-version" content="0.8.4">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -334,6 +334,18 @@
       <button type="submit" class="btn primary">Save</button>
     </div>
   </form>
+</dialog>
+
+<!-- Sync permission reminder, shown when the app opens and Chrome has paused file access -->
+<dialog id="fsDlg">
+  <div class="dlg" style="text-align:center;max-width:340px">
+    <h3 style="margin-top:0">🔄 Turn on sync</h3>
+    <p>Chrome needs your OK each time the calendar opens, so it can share changes with your other device.</p>
+    <div class="acts" style="justify-content:center;flex-direction:column;gap:8px">
+      <button class="btn primary" id="fsDlgYes" style="font-size:18px;padding:12px">Tap to sync</button>
+      <button class="btn" id="fsDlgNo">Not now</button>
+    </div>
+  </div>
 </dialog>
 
 <!-- Backup dialog -->
@@ -1496,10 +1508,17 @@ var FS = (function(){
     if(!ok) { buttons(); return; }
     try{ dir = await recall("dir"); fname = (await recall("fname")) || NAME; handle = dir ? null : await recall(); }catch(e){ dir = null; handle = null; }
     buttons();
-    if(linked()) sync(false);
+    if(linked()){ await sync(false); remind(); }
   })();
+  // ask with a pop-up when the app opens (or comes back) and Chrome has paused file access
+  async function remind(){
+    if(!linked() || document.hidden) return;
+    if(!perm) await allowed(false);
+    const d = $("fsDlg"); if(!d || perm || d.open || document.querySelector("dialog[open]")) return;
+    d.showModal();
+  }
   setInterval(check, 15000);
-  document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) check(); });
+  document.addEventListener("visibilitychange", ()=>{ if(!document.hidden){ check(); remind(); } });
   window.addEventListener("focus", check);
   return {
     changed, now: ()=>sync(true, true), make: ()=>link(true), pick: ()=>link(false), folder: linkDir,
@@ -1515,6 +1534,8 @@ $("fsNow").onclick = ()=>FS.now();
 $("fsOff").onclick = ()=>FS.stop();
 $("fsPill").onclick = ()=>FS.tap();
 $("fsBar").onclick = ()=>FS.tap();
+$("fsDlgYes").onclick = ()=>{ $("fsDlg").close(); FS.tap(); };
+$("fsDlgNo").onclick = ()=>$("fsDlg").close();
 
 /* ---------- updates ---------- */
 const VERSION = document.querySelector('meta[name=app-version]').content;
