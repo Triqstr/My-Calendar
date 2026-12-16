@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8">
+<meta name="app-version" content="0.8.1">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -353,9 +353,10 @@
     </div>
     <p class="muted" id="gMsg" style="font-size:14px;margin:6px 0 14px"></p>
     <h3>Sync between devices (Syncthing)</h3>
-    <p class="muted" style="font-size:14px;margin:0 0 6px">Keeps this device and your others the same through one file in a folder that Syncthing (or Google Drive for desktop, Dropbox, OneDrive) keeps in step. On the first device, make the file inside that folder. On each other device, pick the same file once Syncthing has copied it over. Changes on either side are merged; deletes are remembered.</p>
+    <p class="muted" style="font-size:14px;margin:0 0 6px">Keeps this device and your others the same through your Syncthing folder (Google Drive for desktop, Dropbox or OneDrive folders work too). On each device, tap <b>Choose sync folder…</b> and pick that same folder. The app keeps a file called <b>my-calendar-sync.json</b> in it. Changes on either side are merged, and deletes are remembered.</p>
     <div class="acts" style="justify-content:flex-start;margin-top:0;flex-wrap:wrap">
-      <button class="btn primary" id="fsNew">Make sync file…</button>
+      <button class="btn primary" id="fsDir">Choose sync folder…</button>
+      <button class="btn hidden" id="fsNew">Make sync file…</button>
       <button class="btn" id="fsPick">Use existing sync file…</button>
       <button class="btn" id="fsNow">Sync now</button>
       <button class="btn danger" id="fsOff">Stop syncing</button>
@@ -742,8 +743,9 @@ function renderDayAppts(){
     });
   }
 }
+let jFor = null; // which day the journal box was last filled for
 function renderDayJournal(){
-  const s = state.day;
+  const s = state.day; jFor = s;
   const j = db.journal[s] || {};
   $("jText").value = j.text || "";
   $("jSaved").textContent = j.updated ? "Saved "+new Date(j.updated).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}) : "";
@@ -762,6 +764,7 @@ $("jText").addEventListener("input", ()=>{
 $("jText").addEventListener("blur", saveJournal);
 function saveJournal(){
   clearTimeout(jTimer);
+  if(jFor !== state.day) return; // the box isn't showing this day's journal (or a sync just changed it)
   const s = state.day, txt = $("jText").value;
   const cur = db.journal[s] || {};
   if((cur.text||"") === txt) { return; }
@@ -1369,56 +1372,70 @@ function mergeDb(A, B){
 }
 // what goes in the file: everything except this device's own alert history and Google sign-in state
 function fileCopy(){
-  const d = JSON.parse(JSON.stringify(db)); delete d.fired;
+  const d = JSON.parse(JSON.stringify(db)); delete d.fired; delete d.saved; delete d.syncedAt; // only write when something real changed
   if(d.google) d.google = {cal: d.google.cal, map: d.google.map, sig: d.google.sig};
   d.app = "My Calendar"; return JSON.stringify(d, null, 1);
 }
 var FS = (function(){
-  const ok = "showOpenFilePicker" in window;
-  let handle = null, perm = false, busy = false, again = false, timer = null, lastMod = 0, status = "";
+  const ok = "showOpenFilePicker" in window, okDir = "showDirectoryPicker" in window, NAME = "my-calendar-sync.json";
+  // dir: the synced folder (best: always finds the newest copy, even after Syncthing replaces the file)
+  // handle: the sync file itself (found inside dir each time, or a single linked file from v0.7)
+  let dir = null, fname = NAME, handle = null, perm = false, busy = false, again = false, timer = null, lastMod = 0, status = "";
   // the file's "handle" lives in IndexedDB (localStorage can't hold it)
   function idb(){ return new Promise((res,rej)=>{ const r = indexedDB.open("myCalendarSync",1); r.onupgradeneeded = ()=>r.result.createObjectStore("h"); r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error); }); }
-  async function keep(h){ const d = await idb(); await new Promise((res,rej)=>{ const tx = d.transaction("h","readwrite"); h ? tx.objectStore("h").put(h,"file") : tx.objectStore("h").delete("file"); tx.oncomplete = res; tx.onerror = ()=>rej(tx.error); }); }
-  async function recall(){ const d = await idb(); return new Promise(res=>{ const r = d.transaction("h").objectStore("h").get("file"); r.onsuccess = ()=>res(r.result||null); r.onerror = ()=>res(null); }); }
+  async function keep(h, key){ const d = await idb(); await new Promise((res,rej)=>{ const tx = d.transaction("h","readwrite"); h ? tx.objectStore("h").put(h,key||"file") : tx.objectStore("h").delete(key||"file"); tx.oncomplete = res; tx.onerror = ()=>rej(tx.error); }); }
+  async function recall(key){ const d = await idb(); return new Promise(res=>{ const r = d.transaction("h").objectStore("h").get(key||"file"); r.onsuccess = ()=>res(r.result||null); r.onerror = ()=>res(null); }); }
+  const linked = () => !!(dir || handle);
+  const perms = () => dir || handle;
   const when = () => new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
   function say(t){ status = t; const m = $("fsMsg"); if(m) m.textContent = t; buttons(); pill(); }
   function buttons(){ if(!$("fsNew")) return;
-    $("fsNew").classList.toggle("hidden", !ok || !!handle); $("fsPick").classList.toggle("hidden", !ok);
-    $("fsPick").textContent = handle ? "Choose the file again…" : "Use existing sync file…";
-    $("fsNow").classList.toggle("hidden", !handle); $("fsOff").classList.toggle("hidden", !handle); }
+    $("fsDir").classList.toggle("hidden", !okDir); $("fsDir").textContent = dir ? "Choose the folder again…" : "Choose sync folder…";
+    $("fsPick").classList.toggle("hidden", !ok || okDir && !(handle && !dir));
+    $("fsPick").textContent = handle && !dir ? "Choose the file again…" : "Use one file instead…";
+    $("fsNow").classList.toggle("hidden", !linked()); $("fsOff").classList.toggle("hidden", !linked()); }
   function pill(){ const b = $("fsPill"); if(!b) return;
-    if(!handle){ b.classList.add("hidden"); return; }
+    if(!linked()){ b.classList.add("hidden"); return; }
     b.classList.remove("hidden");
     b.textContent = !perm ? "Sync: tap to allow" : busy ? "Sync ⟳" : /couldn|can't|not /i.test(status) ? "Sync ⚠" : "Sync ✓";
     b.title = status || "Sync file"; b.style.borderColor = !perm ? "var(--warn)" : ""; }
   async function allowed(ask){
-    if(!handle) return false;
+    const h = perms(); if(!h) return false;
     const o = {mode:"readwrite"};
-    try{ perm = (await handle.queryPermission(o)) === "granted" || (ask && (await handle.requestPermission(o)) === "granted"); }catch(e){ perm = false; console.warn("sync permission", e); }
+    try{ perm = (await h.queryPermission(o)) === "granted" || (ask && (await h.requestPermission(o)) === "granted"); }catch(e){ perm = false; console.warn("sync permission", e); }
     return perm;
   }
   // read the file, merge it in, and write the result back (only if something differs)
   async function sync(ask, force){
-    if(!handle) return;
+    if(!linked()) return;
     if(busy){ again = true; return; }
     if(!(await allowed(ask))){ say(ask ? "Chrome hasn't let the app save to the sync file yet. Tap Sync now, then choose Allow (or Edit file)." : "Tap the Sync button at the top, then choose Allow, to let the app use your sync file."); return; }
     busy = true; pill();
     try{
       if(typeof saveJournal==="function") saveJournal();
-      let file; try{ file = await handle.getFile(); }catch(e){ throw new Error("Couldn't find the sync file. If it was moved or renamed, tap Choose the file again… ("+(e && e.name || "error")+")"); }
+      if(dir){ try{ handle = await dir.getFileHandle(fname, {create:true}); }catch(e){ throw new Error("Couldn't open the sync folder. If it was moved or renamed, tap Choose the folder again… ("+(e && e.name || "error")+")"); } }
+      let file; try{ file = await handle.getFile(); }catch(e){ throw new Error("Couldn't find the sync file. If it was moved or renamed, choose it again… ("+(e && e.name || "error")+")"); }
       let theirs = null; const txt = await file.text();
       if(txt.trim()){ try{ theirs = JSON.parse(txt); }catch(e){ theirs = null; } }
       if(theirs && !(theirs.appts && theirs.journal)) throw new Error("That file isn't a calendar sync file.");
       let changedHere = false;
-      if(theirs){ const r = mergeDb(db, theirs); if(r.changed){ const fired = db.fired;
-          db = r.db; db.fired = fired; snap = snapshot(); save(true); render(); changedHere = true; } }
+      const take = d => { const r = mergeDb(db, d); if(r.changed){ const fired = db.fired; db = r.db; db.fired = fired; changedHere = true; } };
+      if(theirs) take(theirs);
+      // Syncthing keeps both copies when both devices changed the file at once ("…sync-conflict…"): merge those in, then tidy them away
+      const done = [];
+      if(dir){ try{ for await (const [n, h] of dir.entries()){
+          if(h.kind !== "file" || n === fname || !/sync-conflict/i.test(n) || n.split(".sync-conflict")[0] !== fname.replace(/\.json$/,"")) continue;
+          try{ const d = JSON.parse(await (await h.getFile()).text()); if(d && d.appts && d.journal){ take(d); done.push(n); } }catch(e){}
+        } }catch(e){} }
+      if(changedHere){ snap = snapshot(); save(true); jFor = null; render(); }
       const out = fileCopy();
-      if(force || out !== txt){
+      if(out !== txt){ // writing only real changes keeps Syncthing from making conflict copies
         const w = await handle.createWritable(); await w.write(out); await w.close();
       }
       try{ lastMod = (await handle.getFile()).lastModified; }catch(e){}
+      for(const n of done){ try{ await dir.removeEntry(n); }catch(e){} }
       db.syncedAt = Date.now(); localStorage.setItem(KEY, JSON.stringify(db));
-      say((changedHere ? "Got changes from your other device. " : "") + "In sync with " + handle.name + " (" + when() + ").");
+      say((changedHere ? "Got changes from your other device. " : "") + "In sync with " + (dir ? dir.name + "/" : "") + handle.name + " (" + when() + ").");
     }catch(e){ say((e && e.message || "Couldn't sync this time.") + (e && e.name && !/^Error$/.test(e.name) ? " ("+e.name+")" : "") + " Tap Sync now to try again."); }
     finally{ busy = false; pill(); if(again){ again = false; sync(false); } }
   }
@@ -1431,32 +1448,50 @@ var FS = (function(){
     }catch(e){ return; } // picker closed
     // a file picked with "open" is read-only at first: ask to edit it right away, while the tap still counts
     if(!make){ try{ await h.requestPermission({mode:"readwrite"}); }catch(e){} }
+    dir = null; await keep(null, "dir");
     handle = h; await keep(h);
+    await sync(true, true);
+  }
+  async function linkDir(){
+    if(!okDir){ say("This browser can't use a sync folder. Use Chrome or Edge."); return; }
+    let d;
+    try{ d = await window.showDirectoryPicker({id:"calendarSync", mode:"readwrite"}); }catch(e){ return; } // picker closed
+    try{ await d.requestPermission({mode:"readwrite"}); }catch(e){}
+    // use the calendar file already there (from the other device), or make one
+    let name = NAME;
+    try{ let found = null; for await (const [n, h] of d.entries()){
+        if(h.kind !== "file" || !/\.json$/i.test(n) || /sync-conflict/i.test(n)) continue;
+        if(n === NAME){ found = n; break; }
+        if(!found && /calendar/i.test(n)){ try{ const x = JSON.parse(await (await h.getFile()).text()); if(x && x.appts && x.journal) found = n; }catch(e){} }
+      } if(found) name = found; }catch(e){}
+    dir = d; fname = name; handle = null;
+    await keep(d, "dir"); await keep(name, "fname"); await keep(null);
     await sync(true, true);
   }
   // after a change here: write it out a moment later
   function changed(){ if(!handle || !perm) return; clearTimeout(timer); timer = setTimeout(()=>sync(false), 1500); }
   // while open: look for a newer file from Syncthing every 20 seconds
   async function check(){
-    if(!handle || !perm || busy || document.hidden) return;
-    try{ const f = await handle.getFile(); if(f.lastModified !== lastMod) sync(false); }catch(e){}
+    if(!linked() || !perm || busy || document.hidden) return;
+    try{ const h = dir ? await dir.getFileHandle(fname) : handle; const f = await h.getFile(); if(f.lastModified !== lastMod) sync(false); }catch(e){}
   }
   (async()=>{
     if(!ok) { buttons(); return; }
-    try{ handle = await recall(); }catch(e){ handle = null; }
+    try{ dir = await recall("dir"); fname = (await recall("fname")) || NAME; handle = dir ? null : await recall(); }catch(e){ dir = null; handle = null; }
     buttons();
-    if(handle) sync(false);
+    if(linked()) sync(false);
   })();
   setInterval(check, 20000);
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) check(); });
   return {
-    changed, now: ()=>sync(true, true), make: ()=>link(true), pick: ()=>link(false),
-    async stop(){ handle = null; perm = false; await keep(null); say("Stopped syncing on this device. The file and everything here stay as they are."); },
-    status: ()=> !ok ? "This browser can't use a sync file. Use Chrome or Edge, on the PC or on Android." : status || (handle ? "Linked to " + handle.name + "." : "Not set up on this device."),
+    changed, now: ()=>sync(true, true), make: ()=>link(true), pick: ()=>link(false), folder: linkDir,
+    async stop(){ handle = null; dir = null; perm = false; await keep(null); await keep(null, "dir"); say("Stopped syncing on this device. The file and everything here stay as they are."); },
+    status: ()=> !ok ? "This browser can't use a sync file. Use Chrome or Edge, on the PC or on Android." : status || (dir ? "Linked to the folder " + dir.name + "." : handle ? "Linked to " + handle.name + ". Tip: tap Choose sync folder… and pick its folder instead, so this device always sees the newest copy." : "Not set up on this device."),
     tap: ()=>sync(true),
   };
 })();
 $("fsNew").onclick = ()=>FS.make();
+$("fsDir").onclick = ()=>FS.folder();
 $("fsPick").onclick = ()=>FS.pick();
 $("fsNow").onclick = ()=>FS.now();
 $("fsOff").onclick = ()=>FS.stop();
