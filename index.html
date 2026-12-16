@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.6">
+<meta name="app-version" content="0.7">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -192,6 +192,7 @@
     </div>
     <span class="spacer"></span>
     <button class="btn small hidden" id="gPill" title="Google Calendar"></button>
+    <button class="btn small hidden" id="fsPill" title="Sync file"></button>
     <button class="btn small" id="todayBtn">Today</button>
     <button class="btn small" id="menuBtn">⚙ Settings</button>
   </div>
@@ -343,6 +344,15 @@
       <button class="btn danger" id="gOff">Disconnect</button>
     </div>
     <p class="muted" id="gMsg" style="font-size:14px;margin:6px 0 14px"></p>
+    <h3>Sync between devices (Syncthing)</h3>
+    <p class="muted" style="font-size:14px;margin:0 0 6px">Keeps this device and your others the same through one file in a folder that Syncthing (or Google Drive for desktop, Dropbox, OneDrive) keeps in step. On the first device, make the file inside that folder. On each other device, pick the same file once Syncthing has copied it over. Changes on either side are merged; deletes are remembered.</p>
+    <div class="acts" style="justify-content:flex-start;margin-top:0;flex-wrap:wrap">
+      <button class="btn primary" id="fsNew">Make sync file…</button>
+      <button class="btn" id="fsPick">Use existing sync file…</button>
+      <button class="btn" id="fsNow">Sync now</button>
+      <button class="btn danger" id="fsOff">Stop syncing</button>
+    </div>
+    <p class="muted" id="fsMsg" style="font-size:14px;margin:6px 0 14px"></p>
     <h3>Reminders</h3>
     <div class="row"><div class="lbl">My usual reminders for timed appointments<span class="remed" id="stRems"></span></div></div>
     <div class="row"><div class="lbl">My usual reminders for all-day items<span class="remed" id="stDayRems"></span></div></div>
@@ -379,7 +389,20 @@ function load(){
   try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d && d.appts && d.journal) return d; }catch(e){}
   return {appts:[], journal:{}, done:{}};
 }
-function save(){ db.saved = Date.now(); localStorage.setItem(KEY, JSON.stringify(db)); if(typeof GS!=="undefined") GS.changed(); }
+// stamp(): notes when each appointment, journal day, check-off and setting last changed (or was
+// deleted), so a sync file from another device can be merged item by item. Negative = deleted then.
+const SYNCED = {a:()=>Object.fromEntries(db.appts.map(x=>[x.id,x])), j:()=>db.journal, d:()=>db.done, i:()=>db.ignored, s:()=>({settings:db.settings})};
+let snap = null;
+function snapshot(){ const o = {}; for(const c in SYNCED){ o[c] = {}; const m = SYNCED[c](); for(const k in m) o[c][k] = JSON.stringify(m[k]); } return o; }
+function stamp(){
+  const now = Date.now(), st = db.stamps || (db.stamps = {}), cur = snapshot();
+  if(snap) for(const c in SYNCED){ const t = st[c] || (st[c] = {});
+    for(const k in cur[c]) if(cur[c][k] !== snap[c][k]) t[k] = now;
+    for(const k in snap[c]) if(!(k in cur[c])) t[k] = -now; }
+  snap = cur;
+}
+function save(merged){ if(!merged) stamp(); db.saved = Date.now(); localStorage.setItem(KEY, JSON.stringify(db));
+  if(typeof GS!=="undefined") GS.changed(); if(!merged && typeof FS!=="undefined") FS.changed(); }
 if(!db.done) db.done = {};
 if(!db.ignored) db.ignored = {};
 if(!db.fired) db.fired = {};
@@ -633,6 +656,7 @@ function show(v){
   render();
   sessionStorage.setItem(KEY+".ui", JSON.stringify({view:state.view, ym:state.ym, day:state.day, year:state.year}));
 }
+snap = snapshot();
 function render(){
   if(state.view==="month") renderMonth();
   if(state.view==="day") renderDay();
@@ -918,7 +942,7 @@ $("stNotify").onclick = async ()=>{
 $("stTest").onclick = ()=>{ $("bkDlg").close(); alertNow("Test reminder", "This is how a reminder looks.", "test"); };
 $("menuBtn").onclick = ()=>{ $("stMsg").textContent = notifyState();
   $("gMsg").textContent = GS.status() || (!GS.canUse() ? "Works in the online copy at triqstr.github.io/My-Calendar, not in a downloaded file." : GS.on() ? "Connected." : "Not connected.");
-  $("gOn").classList.toggle("hidden", GS.on()); $("gNow").classList.toggle("hidden", !GS.on()); $("gOff").classList.toggle("hidden", !GS.on()); $("bkMsg").textContent = db.saved ? "Last change: "+new Date(db.saved).toLocaleString() : ""; $("bkDlg").showModal(); };
+  $("gOn").classList.toggle("hidden", GS.on()); $("gNow").classList.toggle("hidden", !GS.on()); $("gOff").classList.toggle("hidden", !GS.on()); $("fsMsg").textContent = FS.status(); $("bkMsg").textContent = db.saved ? "Last change: "+new Date(db.saved).toLocaleString() : ""; $("bkDlg").showModal(); };
 $("bkClose").onclick = ()=>$("bkDlg").close();
 $("bkPrint").onclick = ()=>{ $("bkDlg").close(); setTimeout(()=>window.print(), 200); };
 $("bkSave").onclick = ()=>{
@@ -1231,6 +1255,139 @@ $("gOn").onclick = ()=>GS.start();
 $("gNow").onclick = ()=>GS.now();
 $("gOff").onclick = ()=>GS.stop();
 $("gPill").onclick = ()=>GS.now();
+
+/* ---------- sync file (Syncthing etc.) ---------- */
+// mergeDb(mine, theirs): item by item, the newer change wins; deletes count as changes.
+// Items from before v0.7 have no stamp (0), so anything stamped beats them, and on a tie this device's copy stays.
+function mergeDb(A, B){
+  const out = JSON.parse(JSON.stringify(A)); out.stamps = out.stamps || {};
+  const coll = {
+    a:[ d=>Object.fromEntries((d.appts||[]).map(x=>[x.id,x])), (d,m)=>{ d.appts = Object.values(m); } ],
+    j:[ d=>d.journal||{}, (d,m)=>{ d.journal = m; } ],
+    d:[ d=>d.done||{}, (d,m)=>{ d.done = m; } ],
+    i:[ d=>d.ignored||{}, (d,m)=>{ d.ignored = m; } ],
+    s:[ d=>d.settings?{settings:d.settings}:{}, (d,m)=>{ if(m.settings) d.settings = m.settings; } ],
+  };
+  let changed = false;
+  for(const c in coll){
+    const [get, put] = coll[c];
+    const mine = Object.assign({}, get(A)), theirs = get(B);
+    const ta = (A.stamps||{})[c] || {}, tb = (B.stamps||{})[c] || {}, t = {};
+    const keys = new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(ta), ...Object.keys(tb)]);
+    keys.forEach(k=>{
+      const sa = ta[k]||0, sb = tb[k]||0;
+      const useB = Math.abs(sb) > Math.abs(sa) || (sa===0 && sb===0 && !(k in mine) && (k in theirs));
+      if(useB){
+        if(sb < 0 || !(k in theirs)){ if(k in mine){ delete mine[k]; changed = true; } }
+        else if(JSON.stringify(mine[k]) !== JSON.stringify(theirs[k])){ mine[k] = JSON.parse(JSON.stringify(theirs[k])); changed = true; }
+        if(sb) t[k] = sb;
+      } else if(sa) t[k] = sa;
+    });
+    // forget deletes after 6 months
+    const old = Date.now() - 183*864e5; Object.keys(t).forEach(k=>{ if(t[k] < 0 && -t[k] < old) delete t[k]; });
+    put(out, mine); out.stamps[c] = t;
+  }
+  // Google Calendar: share which Google event belongs to which appointment, so two devices
+  // that both send to Google update the same events instead of making doubles.
+  const ga = A.google, gb = B.google;
+  if(gb && gb.cal){
+    const g = out.google || (out.google = {on:false, cal:"", map:{}, sig:{}});
+    if(!g.cal){ g.cal = gb.cal; g.map = {}; g.sig = {}; changed = true; }
+    if(g.cal === gb.cal) Object.keys(gb.map||{}).forEach(id=>{ if(!g.map[id]){ g.map[id] = gb.map[id]; g.sig[id] = (gb.sig||{})[id]; changed = true; } });
+  }
+  return {db: out, changed};
+}
+// what goes in the file: everything except this device's own alert history and Google sign-in state
+function fileCopy(){
+  const d = JSON.parse(JSON.stringify(db)); delete d.fired;
+  if(d.google) d.google = {cal: d.google.cal, map: d.google.map, sig: d.google.sig};
+  d.app = "My Calendar"; return JSON.stringify(d, null, 1);
+}
+var FS = (function(){
+  const ok = "showOpenFilePicker" in window;
+  let handle = null, perm = false, busy = false, again = false, timer = null, lastMod = 0, status = "";
+  // the file's "handle" lives in IndexedDB (localStorage can't hold it)
+  function idb(){ return new Promise((res,rej)=>{ const r = indexedDB.open("myCalendarSync",1); r.onupgradeneeded = ()=>r.result.createObjectStore("h"); r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error); }); }
+  async function keep(h){ const d = await idb(); await new Promise((res,rej)=>{ const tx = d.transaction("h","readwrite"); h ? tx.objectStore("h").put(h,"file") : tx.objectStore("h").delete("file"); tx.oncomplete = res; tx.onerror = ()=>rej(tx.error); }); }
+  async function recall(){ const d = await idb(); return new Promise(res=>{ const r = d.transaction("h").objectStore("h").get("file"); r.onsuccess = ()=>res(r.result||null); r.onerror = ()=>res(null); }); }
+  const when = () => new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+  function say(t){ status = t; const m = $("fsMsg"); if(m) m.textContent = t; buttons(); pill(); }
+  function buttons(){ if(!$("fsNew")) return;
+    $("fsNew").classList.toggle("hidden", !ok || !!handle); $("fsPick").classList.toggle("hidden", !ok || !!handle);
+    $("fsNow").classList.toggle("hidden", !handle); $("fsOff").classList.toggle("hidden", !handle); }
+  function pill(){ const b = $("fsPill"); if(!b) return;
+    if(!handle){ b.classList.add("hidden"); return; }
+    b.classList.remove("hidden");
+    b.textContent = !perm ? "Sync: tap to allow" : busy ? "Sync ⟳" : /couldn|can't|not /i.test(status) ? "Sync ⚠" : "Sync ✓";
+    b.title = status || "Sync file"; b.style.borderColor = !perm ? "var(--warn)" : ""; }
+  async function allowed(ask){
+    if(!handle) return false;
+    const o = {mode:"readwrite"};
+    try{ perm = (await handle.queryPermission(o)) === "granted" || (ask && (await handle.requestPermission(o)) === "granted"); }catch(e){ perm = false; }
+    return perm;
+  }
+  // read the file, merge it in, and write the result back (only if something differs)
+  async function sync(ask, force){
+    if(!handle) return;
+    if(busy){ again = true; return; }
+    if(!(await allowed(ask))){ say(ask ? "Not allowed to use the sync file. Tap Sync to try again." : "Tap the Sync button at the top to let the app use your sync file."); return; }
+    busy = true; pill();
+    try{
+      if(typeof saveJournal==="function") saveJournal();
+      let file; try{ file = await handle.getFile(); }catch(e){ throw new Error("Couldn't find the sync file. If Syncthing moved or renamed it, choose it again."); }
+      let theirs = null; const txt = await file.text();
+      if(txt.trim()){ try{ theirs = JSON.parse(txt); }catch(e){ theirs = null; } }
+      if(theirs && !(theirs.appts && theirs.journal)) throw new Error("That file isn't a calendar sync file.");
+      let changedHere = false;
+      if(theirs){ const r = mergeDb(db, theirs); if(r.changed){ const fired = db.fired;
+          db = r.db; db.fired = fired; snap = snapshot(); save(true); render(); changedHere = true; } }
+      const out = fileCopy();
+      if(force || out !== txt){
+        const w = await handle.createWritable(); await w.write(out); await w.close();
+      }
+      try{ lastMod = (await handle.getFile()).lastModified; }catch(e){}
+      db.syncedAt = Date.now(); localStorage.setItem(KEY, JSON.stringify(db));
+      say((changedHere ? "Got changes from your other device. " : "") + "In sync with " + handle.name + " (" + when() + ").");
+    }catch(e){ say(e.message || "Couldn't sync this time. Tap Sync now to try again."); }
+    finally{ busy = false; pill(); if(again){ again = false; sync(false); } }
+  }
+  async function link(make){
+    if(!ok){ say("This browser can't use a sync file. Use Chrome or Edge."); return; }
+    let h;
+    try{
+      if(make) h = await window.showSaveFilePicker({suggestedName:"my-calendar-sync.json", types:[{description:"Calendar sync file", accept:{"application/json":[".json"]}}]});
+      else [h] = await window.showOpenFilePicker({types:[{description:"Calendar sync file", accept:{"application/json":[".json"]}}]});
+    }catch(e){ return; } // picker closed
+    handle = h; await keep(h);
+    await sync(true, true);
+  }
+  // after a change here: write it out a moment later
+  function changed(){ if(!handle || !perm) return; clearTimeout(timer); timer = setTimeout(()=>sync(false), 1500); }
+  // while open: look for a newer file from Syncthing every 20 seconds
+  async function check(){
+    if(!handle || !perm || busy || document.hidden) return;
+    try{ const f = await handle.getFile(); if(f.lastModified !== lastMod) sync(false); }catch(e){}
+  }
+  (async()=>{
+    if(!ok) { buttons(); return; }
+    try{ handle = await recall(); }catch(e){ handle = null; }
+    buttons();
+    if(handle) sync(false);
+  })();
+  setInterval(check, 20000);
+  document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) check(); });
+  return {
+    changed, now: ()=>sync(true, true), make: ()=>link(true), pick: ()=>link(false),
+    async stop(){ handle = null; perm = false; await keep(null); say("Stopped syncing on this device. The file and everything here stay as they are."); },
+    status: ()=> !ok ? "This browser can't use a sync file. Use Chrome or Edge, on the PC or on Android." : status || (handle ? "Linked to " + handle.name + "." : "Not set up on this device."),
+    tap: ()=>sync(true),
+  };
+})();
+$("fsNew").onclick = ()=>FS.make();
+$("fsPick").onclick = ()=>FS.pick();
+$("fsNow").onclick = ()=>FS.now();
+$("fsOff").onclick = ()=>FS.stop();
+$("fsPill").onclick = ()=>FS.tap();
 
 /* ---------- updates ---------- */
 const VERSION = document.querySelector('meta[name=app-version]').content;
