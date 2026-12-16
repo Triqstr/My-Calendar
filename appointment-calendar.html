@@ -1474,9 +1474,10 @@ var FS = (function(){
   }
   // after a change here: write it out a moment later
   function changed(){ if(!handle || !perm) return; clearTimeout(timer); timer = setTimeout(()=>sync(false), 1500); }
-  // while open: look for a newer file from Syncthing every 20 seconds
+  // while open (even in the background): look for a newer file from Syncthing every 15 seconds,
+  // and right away when the app is switched back to
   async function check(){
-    if(!linked() || !perm || busy || document.hidden) return;
+    if(!linked() || !perm || busy) return;
     try{ const h = dir ? await dir.getFileHandle(fname) : handle; const f = await h.getFile(); if(f.lastModified !== lastMod) sync(false); }catch(e){}
   }
   (async()=>{
@@ -1485,8 +1486,9 @@ var FS = (function(){
     buttons();
     if(linked()) sync(false);
   })();
-  setInterval(check, 20000);
+  setInterval(check, 15000);
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) check(); });
+  window.addEventListener("focus", check);
   return {
     changed, now: ()=>sync(true, true), make: ()=>link(true), pick: ()=>link(false), folder: linkDir,
     async stop(){ handle = null; dir = null; perm = false; await keep(null); await keep(null, "dir"); say("Stopped syncing on this device. The file and everything here stay as they are."); },
