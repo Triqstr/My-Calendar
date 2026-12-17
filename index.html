@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8.4">
+<meta name="app-version" content="0.8.5">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -1255,6 +1255,7 @@ var GS = (function(){
     catch(e){ throw new Error("Couldn't reach Google. Check your internet and tap to try again."); }
     if(r.status===401){ token = null; throw new Error("Google sign-in ran out. Tap to send."); }
     if(r.status===404 || r.status===410) return null;
+    if(r.status===409) return {conflict:true};
     if(r.status===403){ const t = await r.text(); throw new Error(/accessNotConfigured|has not been used|disabled/i.test(t) ? "The Google Calendar API isn't turned on yet in Google Cloud." : "Google refused ("+r.status+")."); }
     if(!r.ok) throw new Error("Google Calendar said "+r.status+".");
     return r.status===204 ? {} : r.json();
@@ -1286,10 +1287,12 @@ var GS = (function(){
     return e;
   }
   const sigOf = a => JSON.stringify(eventOf(a));
+  // Google event ids may use only 0-9 and a-v: spell the appointment id in hex
+  const evId = id => "mc" + [...String(id)].map(c=>c.charCodeAt(0).toString(16).padStart(2,"0")).join("");
   function pending(){
     const G = g(); if(!G.on) return 0;
     let n = 0; const ids = new Set();
-    db.appts.forEach(a=>{ if(!wanted(a)) return; ids.add(a.id); if(G.sig[a.id] !== sigOf(a)) n++; });
+    db.appts.forEach(a=>{ if(!wanted(a)) return; ids.add(a.id); if(G.sig[a.id] !== sigOf(a) || G.map[a.id] !== evId(a.id)) n++; });
     Object.keys(G.map).forEach(id=>{ if(!ids.has(id)) n++; });
     return n;
   }
@@ -1301,19 +1304,38 @@ var GS = (function(){
     try{
       await getToken(consent);
       const cal = encodeURIComponent(await calendar());
+      // a second "My Calendar" this device made before the two devices were synced: remove it (it only holds copies)
+      for(const old of (G.oldCals||[])) if(old !== G.cal) await api("DELETE", "/calendars/"+encodeURIComponent(old));
+      if(G.oldCals && G.oldCals.length){ G.oldCals = []; save(); }
       const ids = new Set(); let sent = 0;
       for(const a of db.appts.slice()){
         if(!wanted(a)) continue; ids.add(a.id);
-        const sig = sigOf(a); if(G.sig[a.id] === sig && G.map[a.id]) continue;
-        const ev = eventOf(a); let r = null;
-        if(G.map[a.id]) r = await api("PUT", "/calendars/"+cal+"/events/"+encodeURIComponent(G.map[a.id]), ev);
-        if(!r) r = await api("POST", "/calendars/"+cal+"/events", ev);
-        G.map[a.id] = r.id; G.sig[a.id] = sig; sent++; save();
+        const eid = evId(a.id);
+        const sig = sigOf(a); if(G.sig[a.id] === sig && G.map[a.id] === eid) continue;
+        const ev = eventOf(a);
+        // every device uses the same Google event id for an appointment, so two devices can never make two events
+        let r = await api("PUT", "/calendars/"+cal+"/events/"+eid, Object.assign({status:"confirmed"}, ev));
+        if(!r) r = await api("POST", "/calendars/"+cal+"/events", Object.assign({id:eid}, ev));
+        if(r && r.conflict) r = await api("PUT", "/calendars/"+cal+"/events/"+eid, Object.assign({status:"confirmed"}, ev));
+        if(!r || r.conflict) throw new Error("Google wouldn't save \""+a.title+"\". Tap to try again.");
+        if(G.map[a.id] && G.map[a.id] !== eid) await api("DELETE", "/calendars/"+cal+"/events/"+encodeURIComponent(G.map[a.id]));
+        G.map[a.id] = eid; G.sig[a.id] = sig; sent++; save();
       }
       for(const id of Object.keys(G.map)){
         if(ids.has(id)) continue;
         await api("DELETE", "/calendars/"+cal+"/events/"+encodeURIComponent(G.map[id]));
+        if(G.map[id] !== evId(id)) await api("DELETE", "/calendars/"+cal+"/events/"+evId(id));
         delete G.map[id]; delete G.sig[id]; sent++; save();
+      }
+      // once per calendar: clear out anything in it that isn't one of today's appointments (old doubles)
+      if(G.tidy !== G.cal){
+        const keep = new Set([...ids].map(evId)); let page = "";
+        do{
+          const l = await api("GET", "/calendars/"+cal+"/events?maxResults=2500&showDeleted=false"+(page?"&pageToken="+encodeURIComponent(page):""));
+          for(const e of (l && l.items) || []) if(!keep.has(e.id)){ await api("DELETE", "/calendars/"+cal+"/events/"+encodeURIComponent(e.id)); sent++; }
+          page = l && l.nextPageToken;
+        }while(page);
+        G.tidy = G.cal; save();
       }
       G.on = true; G.last = Date.now(); save();
       say("Google Calendar is up to date ("+new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})+").");
@@ -1385,6 +1407,10 @@ function mergeDb(A, B){
   if(gb && gb.cal){
     const g = out.google || (out.google = {on:false, cal:"", map:{}, sig:{}});
     if(!g.cal){ g.cal = gb.cal; g.map = {}; g.sig = {}; changed = true; }
+    else if(g.cal !== gb.cal && gb.cal < g.cal){
+      // both devices made their own "My Calendar": both settle on the same one, and this device removes its own
+      g.oldCals = (g.oldCals||[]).concat(g.cal); g.cal = gb.cal; g.map = {}; g.sig = {}; changed = true;
+    }
     if(g.cal === gb.cal) Object.keys(gb.map||{}).forEach(id=>{ if(!g.map[id]){ g.map[id] = gb.map[id]; g.sig[id] = (gb.sig||{})[id]; changed = true; } });
   }
   return {db: out, changed};
