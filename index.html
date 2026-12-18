@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8.5">
+<meta name="app-version" content="0.8.6">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -380,9 +380,9 @@
     <h3>Reminders</h3>
     <div class="row"><div class="lbl">New appointments with a time get these reminders<span class="remed" id="stRems"></span></div></div>
     <div class="row"><div class="lbl">New all-day items get these reminders<span class="remed" id="stDayRems"></span></div></div>
-    <div class="acts" style="justify-content:flex-start;margin-top:0"><label class="chk"><input type="checkbox" id="stPop"> Pop up alerts on this device</label><button class="btn" id="stTest">Test</button></div>
+    <div class="acts" style="justify-content:flex-start;margin-top:0"><label class="chk"><input type="checkbox" id="stPop"> Show alerts on top of other programs on this device</label><button class="btn" id="stTest">Test</button></div>
     <p class="muted" id="stMsg" style="font-size:14px;margin:6px 0 0"></p>
-    <p class="muted" style="font-size:13px;margin:6px 0 14px">This calendar pops up its alerts while it's open (a tab or the installed app can be in the background). If it's fully closed, they can't go off, so you'll see missed ones next time you open it. On a phone, Google Calendar (connected above) reminds you even when this is closed. Email reminders only come from Google.</p>
+    <p class="muted" style="font-size:13px;margin:6px 0 14px">With this on, alerts appear as your computer's own notifications, on top of whatever program you're using, and stay until you close them. The calendar has to be running for that: leave it open (a tab or the installed app, minimized is fine). If Chrome is fully closed, alerts can't go off, and you'll see the missed ones when you open it again. In Chrome, go to Settings, then Performance, and add this site under "Always keep these sites active" so Chrome doesn't put it to sleep. On a phone, Google Calendar (connected above) reminds you even when this is closed. Email reminders only come from Google.</p>
     <h3>Backup &amp; move to another device</h3>
     <p class="muted" style="margin-top:0">Your appointments and journal are saved in this browser only. To move them between your PC and phone, save a backup file on one and open it on the other (Google Drive works well for this).</p>
     <div class="acts" style="justify-content:flex-start;flex-wrap:wrap">
@@ -984,20 +984,37 @@ function popupHint(box, wanted){
   }
   box.appendChild(h);
 }
+// On a device that should pop up alerts, ask once per visit until the browser allows it.
+function askPopups(){
+  const old = $("popAsk"); if(old) old.remove();
+  if(!("Notification" in window) || !popupsHere() || Notification.permission==="granted") return;
+  const t = document.createElement("div"); t.className = "toast"; t.id = "popAsk";
+  const denied = Notification.permission==="denied";
+  t.innerHTML = '<div style="flex:1"><b>🔔 Alerts only show inside this page</b><span></span></div>'+(denied?'':'<button>Allow</button>')+'<button>✕</button>';
+  t.querySelector("span").textContent = denied
+    ? "Chrome is blocking its notifications. Click the icon left of the web address, set Notifications to Allow, then reload."
+    : "Click Allow, then Allow again when Chrome asks, so reminders pop up on top of your other programs.";
+  const bs = t.querySelectorAll("button");
+  if(!denied) bs[0].onclick = async ()=>{ await turnOnPopups(); askPopups();
+    if(Notification.permission==="granted") alertNow("Alerts are on", "Reminders will now show here, on top of your other programs.", "test"); };
+  bs[bs.length-1].onclick = ()=>t.remove();
+  $("toasts").appendChild(t);
+}
 function notifyState(){
   if(!("Notification" in window)) return "This browser can't show pop-up alerts here. On-screen alerts still work while it's open.";
   if(!popupsHere()) return "Pop-up alerts are off on this device"+(GS.on() ? " (Google Calendar sends them instead)." : ".");
-  if(Notification.permission==="granted") return "Pop-up alerts are on for this device.";
-  if(Notification.permission==="denied") return "Pop-up alerts are blocked. Allow notifications for this page in the browser's site settings.";
-  return "Pop-up alerts are off.";
+  if(Notification.permission==="granted") return "On: alerts will show on top of your other programs. Press Test to see one.";
+  if(Notification.permission==="denied") return "Blocked: Chrome isn't allowing this page to show notifications. Click the icon left of the web address, set Notifications to Allow, then reload.";
+  return "Not allowed yet: tick the box and choose Allow when Chrome asks.";
 }
-$("stPop").checked = popupsHere();
+function popupsWork(){ return popupsHere() && "Notification" in window && Notification.permission==="granted"; }
+$("stPop").checked = popupsWork();
 $("stPop").onchange = async ()=>{
   if($("stPop").checked) await turnOnPopups(); else setPopupsHere(false);
-  $("stPop").checked = popupsHere(); $("stMsg").textContent = notifyState();
+  $("stPop").checked = popupsWork(); $("stMsg").textContent = notifyState(); askPopups();
 };
 $("stTest").onclick = ()=>{ $("bkDlg").close(); alertNow("Test reminder", "This is how a reminder looks.", "test"); };
-$("menuBtn").onclick = ()=>{ $("stMsg").textContent = notifyState(); $("stPop").checked = popupsHere();
+$("menuBtn").onclick = ()=>{ $("stMsg").textContent = notifyState(); $("stPop").checked = popupsWork();
   $("gMsg").textContent = GS.status() || (!GS.canUse() ? "Works in the online copy at triqstr.github.io/My-Calendar, not in a downloaded file." : GS.on() ? "Connected." : "Not connected.");
   $("gOn").classList.toggle("hidden", GS.on()); $("gNow").classList.toggle("hidden", !GS.on()); $("gOff").classList.toggle("hidden", !GS.on()); $("fsMsg").textContent = FS.status(); $("bkMsg").textContent = db.saved ? "Last change: "+new Date(db.saved).toLocaleString() : ""; $("bkDlg").showModal(); };
 $("bkClose").onclick = ()=>$("bkDlg").close();
@@ -1170,9 +1187,16 @@ function toast(title, body, onOpen){
   bs[bs.length-1].onclick = ()=>t.remove();
   $("toasts").appendChild(t);
 }
+let baseTitle = null;
+function flagTitle(title){
+  if(!document.hidden) return;
+  if(baseTitle==null) baseTitle = document.title;
+  document.title = "🔔 "+title+" · "+baseTitle;
+}
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && baseTitle!=null){ document.title = baseTitle; baseTitle = null; } });
 async function alertNow(title, body, tag, s){
   const open = s ? ()=>openDay(s) : null;
-  toast("🔔 "+title, body, open); beep();
+  toast("🔔 "+title, body, open); beep(); flagTitle(title);
   if(!("Notification" in window) || Notification.permission!=="granted" || (tag!=="test" && !popupsHere())) return;
   try{
     const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
@@ -1206,10 +1230,17 @@ function checkReminders(first){
   }
   // forget alerts older than 60 days
   const old = Date.now()-60*864e5; Object.keys(db.fired).forEach(k=>{ if(db.fired[k]<old) delete db.fired[k]; });
-  if(missed.length){ toast("Missed while the calendar was closed", missed.join("\n")); }
+  if(missed.length){
+    toast("Missed while the calendar was closed", missed.join("\n"));
+    if(popupsWork()){ (async()=>{ const body = missed.join("\n");
+      try{ const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+        if(reg){ await reg.showNotification("Missed reminders", {body, tag:"missed", renotify:true, requireInteraction:true, icon:"icon.svg"}); return; } }catch(e){}
+      try{ new Notification("Missed reminders", {body, tag:"missed", requireInteraction:true}); }catch(e){} })(); }
+  }
   save();
 }
 setInterval(checkReminders, 20000);
+askPopups();
 document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) checkReminders(); });
 if("serviceWorker" in navigator && location.protocol==="https:"){
   navigator.serviceWorker.register("sw.js", {updateViaCache:"none"}).catch(()=>{});
