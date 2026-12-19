@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8.6">
+<meta name="app-version" content="0.8.7">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -49,6 +49,7 @@
   .tab{border:1px solid var(--line);background:var(--field);border-radius:8px;padding:6px 12px;cursor:pointer}
   .tab.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
   .spacer{flex:1}
+  .menu{display:flex;align-items:center;gap:8px;flex:1;flex-wrap:wrap;min-width:0}
   .btn{border:1px solid var(--line);background:var(--field);border-radius:8px;padding:6px 12px;cursor:pointer}
   .btn:hover{border-color:var(--accent)}
   .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
@@ -171,6 +172,13 @@
     .num{min-width:22px;height:22px;line-height:22px;font-size:13px}
     .nav h2{font-size:18px;min-width:0}
     .bar h1{font-size:16px;width:100%}
+    /* phone: menu stays one row and slides sideways instead of wrapping */
+    .bar{flex-wrap:nowrap;flex-direction:column;align-items:stretch;gap:6px}
+    .menu{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
+    .menu::-webkit-scrollbar{display:none}
+    .menu .tabs{flex-wrap:nowrap}
+    .menu>*,.menu .tab{flex-shrink:0;white-space:nowrap}
+    .menu .spacer{flex:0 0 4px}
   }
   @media (max-width:420px){
     .yeargrid{grid-template-columns:1fr 1fr;gap:6px}
@@ -193,6 +201,7 @@
 <header>
   <div class="bar">
     <h1>📅 Calendar &amp; Journal</h1>
+    <div class="menu" id="menu">
     <div class="tabs">
       <button class="tab" data-view="month">Month</button>
       <button class="tab" data-view="day">Day &amp; Journal</button>
@@ -205,6 +214,7 @@
     <button class="btn small hidden" id="fsPill" title="Sync file"></button>
     <button class="btn small" id="todayBtn">Today</button>
     <button class="btn small" id="menuBtn">⚙ Settings</button>
+    </div>
   </div>
 </header>
 
@@ -676,6 +686,7 @@ try{ Object.assign(state, JSON.parse(sessionStorage.getItem(KEY+".ui"))||{}); }c
 function show(v){
   state.view = v;
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on", b.dataset.view===v));
+  menuShow(document.querySelector(".tab.on"));
   ["month","day","agenda","journal","year"].forEach(x=>$("v-"+x).classList.toggle("hidden", x!==v));
   render();
   sessionStorage.setItem(KEY+".ui", JSON.stringify({view:state.view, ym:state.ym, day:state.day, year:state.year}));
@@ -1622,6 +1633,31 @@ document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) checkUp
 
 /* ---------- misc ---------- */
 function esc(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+// Phone menu: one row that slides sideways. Fingers scroll it natively;
+// a mouse can drag it too. A drag never counts as a tap on a button.
+function menuShow(el){
+  const m = document.getElementById("menu");
+  if(!m || !el || m.scrollWidth <= m.clientWidth) return;
+  const l = el.offsetLeft - m.offsetLeft, r = l + el.offsetWidth;
+  if(l < m.scrollLeft) m.scrollLeft = l - 8;
+  else if(r > m.scrollLeft + m.clientWidth) m.scrollLeft = r - m.clientWidth + 8;
+}
+(function(){
+  const m = document.getElementById("menu"); if(!m) return;
+  let x0 = 0, s0 = 0, down = false, moved = false;
+  m.addEventListener("pointerdown", e=>{
+    if(e.pointerType !== "mouse" || m.scrollWidth <= m.clientWidth) return;
+    down = true; moved = false; x0 = e.clientX; s0 = m.scrollLeft;
+  });
+  window.addEventListener("pointermove", e=>{
+    if(!down) return;
+    const dx = e.clientX - x0;
+    if(Math.abs(dx) > 5) moved = true;
+    if(moved) m.scrollLeft = s0 - dx;
+  });
+  window.addEventListener("pointerup", ()=>{ down = false; });
+  m.addEventListener("click", e=>{ if(moved){ e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+})();
 document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{ saveJournal(); show(b.dataset.view); });
 $("todayBtn").onclick = ()=>{ saveJournal(); const t=new Date(); state.ym=[t.getFullYear(),t.getMonth()]; state.day=todayIso(); state.year=t.getFullYear(); render(); };
 $("mPrev").onclick = ()=>moveMonth(-1); $("mNext").onclick = ()=>moveMonth(1);
