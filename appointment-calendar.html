@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8.7">
+<meta name="app-version" content="0.8.8">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -782,12 +782,18 @@ function renderDayJournal(){
     mo.appendChild(b);
   });
 }
+// While you're typing in the journal, half-written lines ("Dr at 2", "Dr at 2:3") are not
+// sent to Google. They go once you leave the box, or after 20 seconds without typing.
+var jEditing = false, jIdle = null;
+function jDone(){ clearTimeout(jIdle); if(!jEditing) return; jEditing = false; saveJournal(); if(typeof GS!=="undefined") GS.changed(); }
 $("jText").addEventListener("input", ()=>{
   $("jSaved").textContent = "Saving…";
-  clearTimeout(jTimer);
+  jEditing = true;
+  clearTimeout(jTimer); clearTimeout(jIdle);
   jTimer = setTimeout(saveJournal, 500);
+  jIdle = setTimeout(jDone, 20000);
 });
-$("jText").addEventListener("blur", saveJournal);
+$("jText").addEventListener("blur", ()=>{ saveJournal(); jDone(); });
 function saveJournal(){
   clearTimeout(jTimer);
   if(jFor !== state.day) return; // the box isn't showing this day's journal (or a sync just changed it)
@@ -1267,7 +1273,7 @@ var GS = (function(){
   const API = "https://www.googleapis.com/calendar/v3";
   const CAL_NAME = "My Calendar";
   const TZ = (()=>{ try{ return Intl.DateTimeFormat().resolvedOptions().timeZone; }catch(e){ return "America/Chicago"; } })();
-  let token = null, until = 0, busy = false, again = false, timer = null, status = "";
+  let token = null, until = 0, busy = false, again = false, timer = null, queued = false, failed = false, status = "";
   const g = () => db.google || (db.google = {on:false, cal:"", map:{}, sig:{}});
   const canUse = () => location.protocol === "https:";
   const hasToken = () => !!token && Date.now() < until - 60e3;
@@ -1342,7 +1348,7 @@ var GS = (function(){
     const G = g();
     if(!canUse()){ say("Google Calendar works in the online copy (triqstr.github.io/My-Calendar)."); return; }
     if(busy){ again = true; return; }
-    busy = true; say("Sending to Google Calendar…");
+    busy = true; queued = false; failed = false; say("Sending to Google Calendar…");
     try{
       await getToken(consent);
       const cal = encodeURIComponent(await calendar());
@@ -1381,23 +1387,28 @@ var GS = (function(){
       }
       G.on = true; G.last = Date.now(); save();
       say("Google Calendar is up to date ("+new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})+").");
-    }catch(e){ say(e.message || "Didn't send this time. Tap to try again."); }
+    }catch(e){ failed = true; say(e.message || "Didn't send this time. Tap to try again."); }
     finally{ busy = false; if(again){ again = false; push(false); } }
   }
   function pill(){
     const b = $("gPill"); if(!b) return;
     const G = g(); if(!G.on || !canUse()){ b.classList.add("hidden"); return; }
-    b.classList.remove("hidden");
-    const n = pending();
-    b.textContent = busy ? "Google ⟳" : n ? "Google: tap to send ("+n+")" : "Google ✓";
+    // The button only shows when you need to tap it: something is waiting and the app can't
+    // send it by itself (Google's 1-hour sign-in ran out, or the last try failed).
+    // Sending in the background stays quiet; Settings shows how it went.
+    const n = (busy || queued || (typeof jEditing!=="undefined" && jEditing)) ? 0 : pending();
+    const need = n > 0 && (failed || !hasToken());
+    b.classList.toggle("hidden", !need);
+    b.textContent = "Google: tap to send ("+n+")";
     b.title = status || "Google Calendar";
-    b.style.borderColor = n && !busy ? "var(--warn)" : "";
+    b.style.borderColor = need ? "var(--warn)" : "";
   }
   // after any change: send soon if Google's 1-hour sign-in is still good, otherwise show the pill
   function changed(){
     const G = g(); if(!G.on || !canUse()) return;
+    if(typeof jEditing!=="undefined" && jEditing) return; // wait until you're done typing
+    if(hasToken() && pending()){ clearTimeout(timer); queued = true; timer = setTimeout(()=>push(false), 2500); }
     pill();
-    if(hasToken()){ clearTimeout(timer); timer = setTimeout(()=>push(false), 2500); }
   }
   return {
     canUse, status: ()=>status, pill, changed, now: ()=>push(false),
@@ -1676,7 +1687,7 @@ $("fMonth").value = new Date().getMonth(); $("fYear").value = new Date().getFull
 ["fMonth","fDay","fYear"].forEach(id=>$(id).addEventListener("input", finder));
 finder();
 window.addEventListener("beforeunload", saveJournal);
-document.addEventListener("visibilitychange", ()=>{ if(document.hidden) saveJournal(); });
+document.addEventListener("visibilitychange", ()=>{ if(document.hidden){ saveJournal(); jDone(); } });
 document.addEventListener("keydown", e=>{
   if(e.target.matches("input,textarea,select") || document.querySelector("dialog[open]")) return;
   if(e.key==="ArrowLeft"){ if(state.view==="month") moveMonth(-1); else if(state.view==="day") moveDay(-1); else if(state.view==="year"){state.year--;show("year");} }
