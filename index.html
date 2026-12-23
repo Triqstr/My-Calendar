@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8.8">
+<meta name="app-version" content="0.8.9">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -359,6 +359,18 @@
 </dialog>
 
 <!-- Backup dialog -->
+<dialog id="bkAsk">
+  <div class="dlg">
+    <h2 style="margin-top:0">Open this backup?</h2>
+    <p id="bkAskMsg"></p>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button class="btn primary" id="bkAdd">Add it to what's here (keeps both)</button>
+      <button class="btn danger" id="bkReplace">Replace everything here with it</button>
+      <button class="btn" id="bkAskNo">Cancel (change nothing)</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="bkDlg">
   <div class="dlg">
     <p class="muted" style="font-size:13px;margin:0 0 8px">Version <b id="verNow"></b> · <a href="#" id="verCheck" style="color:var(--link)">Check for update</a> <span id="verMsg"></span></p>
@@ -418,10 +430,20 @@ const MOODS = ["😀 Great","🙂 Good","😐 OK","😕 Low","😣 Rough"];
 const $ = id => document.getElementById(id);
 
 /* ---------- storage ---------- */
+let lastRaw = null; // the saved text this window last read or wrote
+const DMG = KEY+".damaged.";
 let db = load();
 function load(){
-  try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d && d.appts && d.journal) return d; }catch(e){}
+  const raw = localStorage.getItem(KEY); lastRaw = raw;
+  try{ const d = JSON.parse(raw); if(d && Array.isArray(d.appts) && d.journal) return d; }catch(e){}
+  if(raw) setAside(raw);
   return {appts:[], journal:{}, done:{}};
+}
+// The saved data can't be read: keep it under another name before anything is saved over it.
+function setAside(raw){
+  const k = DMG+Date.now();
+  try{ localStorage.setItem(k, raw); }
+  catch(e){ localStorage.removeItem(KEY); localStorage.setItem(k, raw); } // storage was full: make room by moving it
 }
 // stamp(): notes when each appointment, journal day, check-off and setting last changed (or was
 // deleted), so a sync file from another device can be merged item by item. Negative = deleted then.
@@ -435,7 +457,32 @@ function stamp(){
     for(const k in snap[c]) if(!(k in cur[c])) t[k] = -now; }
   snap = cur;
 }
-function save(merged){ if(!merged) stamp(); db.saved = Date.now(); localStorage.setItem(KEY, JSON.stringify(db));
+// The calendar can be open in two windows on one device (a tab and the installed app). Each has its
+// own copy in memory, so before writing, take in what the other window saved: newest change wins.
+let gSnap = null;
+function googleText(){ return JSON.stringify(Object.assign({}, db.google, {at:0})); }
+function absorb(){
+  const raw = localStorage.getItem(KEY); if(!raw || raw === lastRaw) return;
+  lastRaw = raw;
+  let d; try{ d = JSON.parse(raw); }catch(e){ return; }
+  if(!d || !Array.isArray(d.appts) || !d.journal) return;
+  stamp(); noteGoogle();
+  const before = JSON.stringify(snap), box = jFor===state.day ? ((db.journal[jFor]||{}).text||"") : null;
+  const m = mergeDb(db, Object.assign({}, d, {google:null})).db;
+  ["appts","journal","done","ignored","settings","stamps"].forEach(k=>{ db[k] = m[k]; });
+  db.fired = Object.assign({}, d.fired, db.fired);
+  // the Google connection belongs to this device, so take the newer one whole
+  if(d.google && (d.google.at||0) > ((db.google||{}).at||0)){ db.google = Object.assign(db.google||{}, d.google); gSnap = googleText(); }
+  snap = snapshot();
+  if(JSON.stringify(snap) === before) return;
+  // refill the journal box if it held the old text; leave it alone if you're typing in it
+  if(box !== null && $("jText").value === box) $("jText").value = (db.journal[jFor]||{}).text || "";
+  setTimeout(()=>{ saveJournal(); render(); ["stRems","stDayRems"].forEach(id=>$(id)._draw()); }, 0);
+}
+function noteGoogle(){ const t = googleText(); if(gSnap !== null && t !== gSnap && db.google) db.google.at = Math.max(Date.now(), (db.google.at||0)+1); gSnap = t; }
+function write(){ absorb(); lastRaw = JSON.stringify(db); localStorage.setItem(KEY, lastRaw); }
+window.addEventListener("storage", e=>{ if(e.key === KEY) absorb(); });
+function save(merged){ if(!merged) stamp(); noteGoogle(); db.saved = Date.now(); write();
   if(typeof GS!=="undefined") GS.changed(); if(!merged && typeof FS!=="undefined") FS.changed(); }
 if(!db.done) db.done = {};
 if(!db.ignored) db.ignored = {};
@@ -512,11 +559,11 @@ function holidayOn(s){ return holidays(+s.slice(0,4))[s.slice(5)] || ""; }
 
 /* ---------- appointments incl. repeats ---------- */
 function occursOn(a, s){
+  if(!a.repeat || a.repeat==="none") return a.date === s;
+  if(a.skip && a.skip.includes(s)) return false; // this one date was deleted (the first date too)
   if(a.date === s) return true;
-  if(!a.repeat || a.repeat==="none") return false;
   if(s < a.date) return false;
   if(a.until && s > a.until) return false;
-  if(a.skip && a.skip.includes(s)) return false;
   const st = parse(a.date), d = parse(s);
   switch(a.repeat){
     case "daily": return true;
@@ -691,7 +738,7 @@ function show(v){
   render();
   sessionStorage.setItem(KEY+".ui", JSON.stringify({view:state.view, ym:state.ym, day:state.day, year:state.year}));
 }
-snap = snapshot();
+snap = snapshot(); gSnap = googleText();
 function render(){
   if(state.view==="month") renderMonth();
   if(state.view==="day") renderDay();
@@ -863,7 +910,7 @@ function renderYear(){
       const cls = [];
       if(s===t) cls.push("today");
       if(hol[pad(m+1)+"-"+pad(d)]) cls.push("holi");
-      if(hasJournal(s) || db.appts.some(a=>a.date===s)) cls.push("has");
+      if(hasJournal(s) || db.appts.some(a=>a.date===s && occursOn(a,s))) cls.push("has");
       h += '<td data-d="'+s+'" class="'+cls.join(" ")+'" title="'+esc(hol[pad(m+1)+"-"+pad(d)]||"")+'">'+d+'</td>';
       if((first+d)%7===0 && d<n) h += '</tr><tr>';
     }
@@ -945,7 +992,9 @@ $("apForm").addEventListener("submit", e=>{
   if(editing) editing = current(editing);
   const a = editing || {id: Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
   a.title = $("apTitle").value.trim() || "Appointment";
-  a.date = $("apDate").value || state.day;
+  const day = $("apDate").value || state.day;
+  if(a.skip && day !== a.date) a.skip = a.skip.filter(d=>d !== day); // moved onto a deleted date: show it there
+  a.date = day;
   a.time = $("apTime").value; a.end = $("apEnd").value;
   a.where = $("apWhere").value.trim(); a.notes = $("apNotes").value.trim();
   // keep "my usual" (null) unless they were changed, so a later change in Settings still applies
@@ -1038,12 +1087,28 @@ $("bkClose").onclick = ()=>$("bkDlg").close();
 $("bkPrint").onclick = ()=>{ $("bkDlg").close(); setTimeout(()=>window.print(), 200); };
 $("bkSave").onclick = ()=>{
   saveJournal();
-  const blob = new Blob([JSON.stringify(db,null,1)], {type:"application/json"});
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = "calendar-backup-"+todayIso()+".json"; document.body.appendChild(a); a.click();
-  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  download(JSON.stringify(db,null,1), "calendar-backup-"+todayIso()+".json");
   $("bkMsg").textContent = "Backup saved to your Downloads.";
 };
+// Ask what to do with a backup file. Cancel, Esc or closing the box changes nothing.
+function askBackup(name, d){
+  const days = Object.keys(d.journal).length;
+  $("bkAskMsg").textContent = name+" has "+plural(d.appts.length,"appointment")+" and "+plural(days,"journal day")+". This device has "+
+    plural(db.appts.length,"appointment")+" and "+plural(Object.keys(db.journal).length,"journal day")+".";
+  $("bkMsg").textContent = "Nothing was changed.";
+  const finish = fn=>()=>{ $("bkAsk").close(); saveJournal(); absorb(); fn(); jFor = null; save(); render(); $("bkMsg").textContent = "Backup loaded."; };
+  $("bkAdd").onclick = finish(()=>{
+    d.appts.forEach(a=>{ const i = db.appts.findIndex(x=>x.id===a.id); if(i<0) db.appts.push(a); else db.appts[i] = a; });
+    Object.keys(d.journal).forEach(k=>{ const mine = db.journal[k], theirs = d.journal[k];
+      if(!mine || (theirs.updated||0) > (mine.updated||0)) db.journal[k] = theirs; });
+    Object.assign(db.done, d.done||{});
+  });
+  $("bkReplace").onclick = finish(()=>{
+    db = {appts:d.appts, journal:d.journal, done:d.done||{}, ignored:d.ignored||{}, fired:d.fired||{}, settings:d.settings||db.settings, google:db.google, stamps:db.stamps};
+  });
+  $("bkAskNo").onclick = ()=>$("bkAsk").close();
+  $("bkAsk").showModal();
+}
 $("bkLoad").onclick = ()=>$("bkFile").click();
 $("bkFile").onchange = e=>{
   const f = e.target.files[0]; if(!f) return;
@@ -1051,21 +1116,33 @@ $("bkFile").onchange = e=>{
   r.onload = ()=>{
     try{
       const d = JSON.parse(r.result);
-      if(!d.appts || !d.journal) throw 0;
-      const merge = confirm("OK = add this backup to what is already here (keeps both).\nCancel = replace everything here with the backup.");
-      if(merge){
-        const ids = new Set(db.appts.map(a=>a.id));
-        d.appts.forEach(a=>{ if(!ids.has(a.id)) db.appts.push(a); else { const i = db.appts.findIndex(x=>x.id===a.id); db.appts[i]=a; } });
-        Object.keys(d.journal).forEach(k=>{ const mine = db.journal[k], theirs = d.journal[k];
-          if(!mine || (theirs.updated||0) > (mine.updated||0)) db.journal[k] = theirs; });
-        Object.assign(db.done, d.done||{});
-      } else { db = {appts:d.appts, journal:d.journal, done:d.done||{}, ignored:d.ignored||{}, fired:d.fired||{}, settings:d.settings||db.settings, google:db.google}; }
-      save(); render(); $("bkMsg").textContent = "Backup loaded.";
+      if(!Array.isArray(d.appts) || !d.journal) throw 0;
+      askBackup(f.name, d);
     }catch(err){ $("bkMsg").textContent = "That file is not a calendar backup."; }
     e.target.value = "";
   };
   r.readAsText(f);
 };
+
+/* ---------- saved data that couldn't be read ---------- */
+function warnDamaged(){
+  const k = Object.keys(localStorage).filter(x=>x.startsWith(DMG)).sort().pop();
+  if(!k || localStorage.getItem("apptJournal.damagedSeen") === k) return;
+  const t = document.createElement("div"); t.className = "toast"; t.id = "dmgToast"; t.style.flexWrap = "wrap";
+  t.innerHTML = '<div style="flex:1 1 100%"><b>⚠ Your saved calendar was damaged</b><span>This device\'s saved data couldn\'t be read, so the calendar opened without it. '+
+    'The damaged data was kept, not erased. To get your appointments back, open a backup file, or let your sync folder fill them in.</span></div>'+
+    '<button>Open backup</button><button>Save damaged copy</button><button>✕</button>';
+  const [open, copy, x] = t.querySelectorAll("button");
+  open.onclick = ()=>$("bkLoad").click();
+  copy.onclick = ()=>download(localStorage.getItem(k), "calendar-damaged-"+todayIso()+".txt");
+  x.onclick = ()=>{ localStorage.setItem("apptJournal.damagedSeen", k); t.remove(); };
+  $("toasts").appendChild(t);
+}
+function download(text, name){
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type:"application/json"}));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
 
 /* ---------- reminder alerts ---------- */
 function defRems(allDay){ return (allDay ? db.settings.dayRems : db.settings.rems).map(r=>Object.assign({},r)); }
@@ -1537,7 +1614,7 @@ var FS = (function(){
       }
       try{ lastMod = (await handle.getFile()).lastModified; }catch(e){}
       for(const n of done){ try{ await dir.removeEntry(n); }catch(e){} }
-      db.syncedAt = Date.now(); localStorage.setItem(KEY, JSON.stringify(db));
+      db.syncedAt = Date.now(); write();
       say((changedHere ? "Got changes from your other device. " : "") + "In sync with " + (dir ? dir.name + "/" : "") + handle.name + " (" + when() + ").");
     }catch(e){ say((e && e.message || "Couldn't sync this time.") + (e && e.name && !/^Error$/.test(e.name) ? " ("+e.name+")" : "") + " Tap Sync now to try again."); }
     finally{ busy = false; pill(); if(again){ again = false; sync(false); } }
@@ -1694,6 +1771,7 @@ document.addEventListener("keydown", e=>{
   if(e.key==="ArrowRight"){ if(state.view==="month") moveMonth(1); else if(state.view==="day") moveDay(1); else if(state.view==="year"){state.year++;show("year");} }
 });
 show(state.view);
+warnDamaged();
 checkReminders(true);
 GS.pill();
 })();
