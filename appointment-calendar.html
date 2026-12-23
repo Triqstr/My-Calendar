@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#2f6f73">
-<meta name="app-version" content="0.8.10">
+<meta name="app-version" content="0.8.11">
 <script>
 // Light / dark / match device. Kept per device (a phone and PC can differ).
 (function(){
@@ -46,6 +46,7 @@
   .bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;max-width:1200px;margin:0 auto}
   .bar h1{font-size:18px;margin:0 8px 0 0;white-space:nowrap}
   .tabs{display:flex;gap:4px;flex-wrap:wrap}
+  #donate{color:var(--link);white-space:nowrap}
   .tab{border:1px solid var(--line);background:var(--field);border-radius:8px;padding:6px 12px;cursor:pointer}
   .tab.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
   .spacer{flex:1}
@@ -177,6 +178,9 @@
     .menu{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
     .menu::-webkit-scrollbar{display:none}
     .menu .tabs{flex-wrap:nowrap}
+    /* The tabs scroll sideways here, so Donate sits beside the title, always in view. */
+    .bar{position:relative}
+    #donate{position:absolute;top:4px;right:12px;padding:3px 10px;font-size:14px}
     .menu>*,.menu .tab{flex-shrink:0;white-space:nowrap}
     .menu .spacer{flex:0 0 4px}
   }
@@ -209,6 +213,7 @@
       <button class="tab" data-view="journal">Journal</button>
       <button class="tab" data-view="year">Perpetual</button>
     </div>
+    <a class="btn" id="donate" href="https://ko-fi.com/futureflow" target="_blank" rel="noopener" title="Support My Calendar on Ko-fi">♥ Donate</a>
     <span class="spacer"></span>
     <button class="btn small hidden" id="gPill" title="Google Calendar"></button>
     <button class="btn small hidden" id="fsPill" title="Sync file"></button>
@@ -357,8 +362,6 @@
     </div>
   </div>
 </dialog>
-
-<footer class="noprint" style="text-align:center;padding:4px 12px 20px"><a class="btn" id="donate" href="https://ko-fi.com/futureflow" target="_blank" rel="noopener" title="Support My Calendar on Ko-fi" style="color:var(--link)">♥ Donate</a></footer>
 
 <!-- Backup dialog -->
 <dialog id="bkAsk">
