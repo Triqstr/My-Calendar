@@ -22,7 +22,7 @@ Open it online at https://triqstr.github.io/My-Calendar/ or download `appointmen
 
 This app is in **beta**. I use it every day as a front end to Google Calendar, but nobody else has tried it yet.
 
-A version number starting with 0 (like 0.8.9) means the app isn't finished, and things may still change between versions.
+A version number starting with 0 (like 0.8.10) means the app isn't finished, and things may still change between versions.
 
 Goals before 1.0:
 
@@ -34,6 +34,10 @@ Goals before 1.0:
 **To back up:** open Settings and click *Save backup file*. To restore, click *Open backup file…*, then choose to add it to what's there or replace everything.
 
 **To report a bug:** open an issue at https://github.com/Triqstr/My-Calendar/issues. Say what you did, what happened, your device, and the version number shown in Settings. Issues are public, so leave out private appointments and don't attach your backup file.
+
+## Support My Calendar
+
+My Calendar is free. If it is useful to you, you can support it on [Ko-fi](https://ko-fi.com/futureflow). There is also a **♥ Donate** button at the bottom of the page.
 
 ## How this was made
 
