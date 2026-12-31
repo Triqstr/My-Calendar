@@ -1,6 +1,6 @@
 {
-  "name": "Appointment Calendar & Journal",
-  "short_name": "Calendar",
+  "name": "Ward's Desk Calendar",
+  "short_name": "Ward's Calendar",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
