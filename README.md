@@ -1,4 +1,6 @@
-# My Calendar
+# Ward's Desk Calendar
+
+This app used to be called My Calendar. The web address, sync file and Google calendar keep the old name so everything stays connected.
 
 > **Beta.** The main features work, but expect some bugs and changes. Save a backup file now and then (Settings > Backup), and check that important appointments also show up in Google Calendar. Your journal pages are not copied to Google, so the backup file matters most for those.
 
@@ -22,7 +24,7 @@ Open it online at https://triqstr.github.io/My-Calendar/ or download `appointmen
 
 This app is in **beta**. I use it every day as a front end to Google Calendar, but nobody else has tried it yet.
 
-A version number starting with 0 (like 0.8.11) means the app isn't finished, and things may still change between versions.
+A version number starting with 0 (like 0.8.12) means the app isn't finished, and things may still change between versions.
 
 Goals before 1.0:
 
@@ -35,9 +37,9 @@ Goals before 1.0:
 
 **To report a bug:** open an issue at https://github.com/Triqstr/My-Calendar/issues. Say what you did, what happened, your device, and the version number shown in Settings. Issues are public, so leave out private appointments and don't attach your backup file.
 
-## Support My Calendar
+## Support Ward's Desk Calendar
 
-My Calendar is free. If it is useful to you, you can support it on [Ko-fi](https://ko-fi.com/futureflow). There is also a **♥ Donate** button at the top, beside the tabs.
+Ward's Desk Calendar is free. If it is useful to you, you can support it on [Ko-fi](https://ko-fi.com/futureflow). There is also a **♥ Donate** button at the top, beside the tabs.
 
 ## How this was made
 
